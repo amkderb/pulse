@@ -87,14 +87,24 @@ shot() {
   adb exec-out screencap -p > "$OUT/$1.png" 2>/dev/null || true
   echo "shot $1"
 }
+scroll_down() { adb shell input swipe $((W / 2)) $((H * 78 / 100)) $((W / 2)) $((H * 38 / 100)) 320 || true; sleep 2; }
+scroll_up() { adb shell input swipe $((W / 2)) $((H * 40 / 100)) $((W / 2)) $((H * 82 / 100)) 300 || true; sleep 2; }
+scroll_to() {
+  local want="$1" tries="${2:-5}"
+  for _j in $(seq 1 "$tries"); do
+    if tap_text "$want" exact; then return 0; fi
+    scroll_down
+  done
+  return 1
+}
 
 # ---- account B prepared via API (channel 2) ----
 RUN=$(date +%s | tail -c 5)
 UA="pulsea${RUN}"; UB="pulseb${RUN}"; PW="pulsepass123"
 curl -s -X POST "$URL/rest/v1/rpc/pulse_signup" -H "apikey: $ANON" -H "Content-Type: application/json" -d "{\"p_username\":\"$UB\",\"p_password\":\"$PW\",\"p_display_name\":\"Pulse B\"}" > /dev/null
 JB=$(curl -s -X POST "$URL/auth/v1/token?grant_type=password" -H "apikey: $ANON" -H "Content-Type: application/json" -d "{\"email\":\"$UB@pulse.app\",\"password\":\"$PW\"}")
-TB=$(python3 -c "import sys,json; print(json.loads('''$JB''').get('access_token',''))" 2>/dev/null)
-IB=$(python3 -c "import sys,json; print(json.loads('''$JB''').get('user',{}).get('id',''))" 2>/dev/null)
+TB=$(python3 -c "import sys,json; print(json.loads(sys.argv[1]).get('access_token',''))" "$JB" 2>/dev/null)
+IB=$(python3 -c "import sys,json; print(json.loads(sys.argv[1]).get('user',{}).get('id',''))" "$JB" 2>/dev/null)
 echo "secondary account: $UB $IB token=${#TB} chars" > "$OUT/second_account.txt"
 ADB_TIMEOUT=120 adb wait-for-device
 adb shell input keyevent 82 || true
@@ -134,7 +144,7 @@ check "tabs status" "STATUS" "$OUT/03-chats-empty.xml"
 check "tabs people" "PEOPLE" "$OUT/03-chats-empty.xml"
 check "tabs settings" "SETTINGS" "$OUT/03-chats-empty.xml"
 check "empty chats title" "No chats yet" "$OUT/03-chats-empty.xml"
-check_any "realtime status shown" "Live" "$OUT/03-chats-empty.xml" "$OUT/03-chats-empty.xml"
+check_any "connection status shown" "Live" "$OUT/03-chats-empty.xml" "$OUT/03-chats-empty.xml"
 
 # ---- 3. find B and start chat ----
 tap_text "PEOPLE" exact || true
@@ -254,7 +264,10 @@ dump_ui 18-settings
 check "settings title" "SETTINGS" "$OUT/18-settings.xml"
 check "settings username" "@$UA" "$OUT/18-settings.xml"
 check "settings save profile" "SAVE PROFILE" "$OUT/18-settings.xml"
-tap_text "SET PIN" exact || true
+scroll_down; scroll_down; sleep 1
+dump_ui 18b-settings-security
+check "settings app passcode row" "App passcode" "$OUT/18b-settings-security.xml"
+tap_text "SET PASSCODE" exact || true
 sleep 2
 dump_ui 19-passcode-set
 check "passcode dialog" "Set app passcode" "$OUT/19-passcode-set.xml"

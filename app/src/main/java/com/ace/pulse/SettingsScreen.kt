@@ -4,7 +4,6 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -143,7 +142,7 @@ fun SettingsScreen() {
                     Text("App passcode", color = C.Text, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                     Text(if (Store.appLockOn) "On · asked every time you open Pulse" else "Off · lock the whole app with a PIN", color = C.Muted, fontSize = 12.sp)
                 }
-                PButton(if (Store.appLockOn) "TURN OFF" else "SET PIN", {
+                PButton(if (Store.appLockOn) "TURN OFF" else "SET PASSCODE", {
                     if (Store.appLockOn) pinOffOpen = true else pinOpen = true
                 }, color = if (Store.appLockOn) C.Card2 else C.Emerald, textColor = if (Store.appLockOn) C.Text else C.Ink)
             }
