@@ -77,6 +77,69 @@ PY
     return 1
   fi
 }
+find_coords() {
+  local want="$1"; local mode="${2:-exact}"
+  dump_ui last
+  local coords
+  coords=$(python3 - "$OUT/last.xml" "$want" "$mode" "$H" "$W" <<'PY'
+import sys, re, xml.etree.ElementTree as ET
+path, want, mode, H, W = sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[4]), int(sys.argv[5])
+try: root = ET.parse(path).getroot()
+except Exception: print(''); sys.exit(0)
+parent = {c: p for p in root.iter() for c in p}
+def own_bounds(n):
+    m = re.match(r'\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]', n.get('bounds') or '')
+    if not m: return None
+    x1, y1, x2, y2 = (int(m.group(i)) for i in (1, 2, 3, 4))
+    return (x1, y1, x2, y2) if x2 > x1 and y2 > y1 else None
+def bounds(n):
+    cur = n
+    for _ in range(6):
+        if cur is None: return None
+        b = own_bounds(cur)
+        if b is not None: return b
+        cur = parent.get(cur)
+    return None
+best = None
+for n in root.iter('node'):
+    txt = (n.get('text') or '').strip(); desc = (n.get('content-desc') or '').strip()
+    b = bounds(n)
+    if b is None: continue
+    x1, y1, x2, y2 = b; cx, cy = (x1 + x2) // 2, (y1 + y2) // 2
+    if not (10 <= cx < W - 10 and 10 <= cy < H - 10): continue
+    area = (x2 - x1) * (y2 - y1)
+    for cand in (txt, desc):
+        if not cand: continue
+        if cand == want and (best is None or area > best[0]): best = (area, cx, cy)
+        if mode != 'exact' and want.lower() in cand.lower() and (best is None or area > best[0]): best = (area, cx, cy)
+if best is not None: print(f"{best[1]} {best[2]}")
+PY
+)
+  echo "$coords" | tr -d '\r' | tail -1
+}
+long_press_text() {
+  local want="$1"
+  local coords
+  coords=$(find_coords "$want" exact)
+  if [ -n "$coords" ]; then
+    adb shell input swipe $coords $coords 900
+    sleep 2
+    echo "long-pressed [$want] at $coords" | tee -a "$OUT/taps.txt"
+    return 0
+  else
+    echo "LONGPRESS NOT FOUND: [$want]" | tee -a "$OUT/taps.txt"
+    return 1
+  fi
+}
+tap_reveal() {
+  local want="$1"; local tries="${2:-3}"
+  for _k in $(seq 1 "$tries"); do
+    if tap_text "$want" exact; then return 0; fi
+    adb shell input swipe 540 1200 540 460 280 || true
+    sleep 1
+  done
+  return 1
+}
 kb_off() {
   if adb shell dumpsys input_method 2>/dev/null | tr -d '\r' | grep -q 'mInputShown=true'; then
     adb shell input keyevent 4 || true; sleep 1
@@ -135,7 +198,7 @@ tap_text "Username" exact || true; sleep 1; adb shell input text "$UA" || true; 
 tap_text "Display name" exact || true; sleep 1; adb shell input text "Ace" || true; sleep 1; kb_off
 tap_text "Password" exact || true; sleep 1; adb shell input text "$PW" || true; sleep 1; kb_off
 shot 02-signup-filled 1
-tap_text "CREATE ACCOUNT" exact || true
+tap_reveal "CREATE ACCOUNT" 4 || true
 sleep 6
 shot 03-chats-empty 2
 dump_ui 03-chats-empty
@@ -173,6 +236,14 @@ for _i in $(seq 1 15); do
 done
 echo "B sees chat: $BChat" >> "$OUT/second_account.txt"
 if [ -n "$BChat" ]; then
+  curl -s -X PATCH "$URL/rest/v1/pulse_chats?id=eq.$BChat" -H "apikey: $ANON" -H "Authorization: Bearer $TB" -H "Content-Type: application/json" -d '{"disappearing_seconds":3600}' > /dev/null
+  DS=$(curl -s "$URL/rest/v1/pulse_chats?id=eq.$BChat&select=disappearing_seconds" -H "apikey: $ANON" -H "Authorization: Bearer $TB" | python3 -c "import sys,json; d=json.load(sys.stdin); print(d[0].get('disappearing_seconds',0) if d else 0)" 2>/dev/null)
+  if [ "$DS" = "3600" ]; then echo "dm disappearing turns on: YES" >> "$OUT/checks.txt"; else echo "dm disappearing turns on: NO" >> "$OUT/checks.txt"; fi
+  curl -s -X PATCH "$URL/rest/v1/pulse_chats?id=eq.$BChat" -H "apikey: $ANON" -H "Authorization: Bearer $TB" -H "Content-Type: application/json" -d '{"disappearing_seconds":0}' > /dev/null
+else
+  echo "dm disappearing turns on: NO (no chat)" >> "$OUT/checks.txt"
+fi
+if [ -n "$BChat" ]; then
   curl -s -X POST "$URL/rest/v1/pulse_messages" -H "apikey: $ANON" -H "Authorization: Bearer $TB" -H "Content-Type: application/json" -d "{\"chat_id\":\"$BChat\",\"sender_id\":\"$IB\",\"kind\":\"text\",\"body\":\"Hi from B phone\"}" > /dev/null
   T0=$(date +%s)
   FOUND="NO"
@@ -205,6 +276,45 @@ if [ "$GOT" = "YES" ]; then echo "A reply reaches B via Supabase: YES" >> "$OUT/
 shot 09-chat-reply 1
 dump_ui 09-chat-reply
 check "reply visible in app" "Hey B from Ace" "$OUT/09-chat-reply.xml"
+
+# ---- 5b. poll in chat ----
+tap_text "＋" exact || true
+sleep 2
+dump_ui 09b-attach
+check "attach sheet poll" "Poll" "$OUT/09b-attach.xml"
+tap_text "Poll" exact || true
+sleep 2
+dump_ui 09c-poll-dialog
+check "poll dialog" "New poll" "$OUT/09c-poll-dialog.xml"
+tap_text "Question" exact || true; sleep 1; adb shell input text "Best%sport" || true; sleep 1; kb_off
+tap_text "Option 1" exact || true; sleep 1; adb shell input text "Football" || true; sleep 1; kb_off
+tap_text "Option 2" exact || true; sleep 1; adb shell input text "Tennis" || true; sleep 1; kb_off
+shot 09d-poll-filled 1
+tap_reveal "CREATE POLL" 3 || true
+sleep 5
+shot 09e-poll-sent 1
+dump_ui 09e-poll-sent
+check "poll question shown" "Best sport" "$OUT/09e-poll-sent.xml"
+check "poll option shown" "Football" "$OUT/09e-poll-sent.xml"
+tap_text "Football" exact || true
+sleep 4
+dump_ui 09f-poll-voted
+check "poll vote counted" "1 vote" "$OUT/09f-poll-voted.xml"
+
+# ---- 5c. pin message + star it ----
+long_press_text "Hey B from Ace" || true
+sleep 2
+dump_ui 09g-msg-sheet
+check "message sheet star" "Star" "$OUT/09g-msg-sheet.xml"
+check "message sheet pin" "Pin message" "$OUT/09g-msg-sheet.xml"
+tap_text "Pin message" exact || true
+sleep 3
+dump_ui 09h-pinned
+check "pinned banner" "Pinned message" "$OUT/09h-pinned.xml"
+long_press_text "Hey B from Ace" || true
+sleep 2
+tap_text "Star" exact || true
+sleep 2
 
 # ---- 6. chat menu + lock chat ----
 tap_text "⋮" exact || true
@@ -250,7 +360,7 @@ dump_ui 16-status-new
 check "new status sheet" "NEW STATUS" "$OUT/16-status-new.xml"
 tap_text "Type your status" exact || true
 sleep 1; adb shell input text "Hello%sfrom%sAce" || true; sleep 1; kb_off
-tap_text "POST STATUS" exact || true
+tap_reveal "POST STATUS" 3 || true
 sleep 3
 shot 17-status-posted 1
 dump_ui 17-status-posted
@@ -292,6 +402,57 @@ sleep 3
 shot 22-chats-list 1
 dump_ui 22-chats-list
 check "chat list shows B" "Pulse B" "$OUT/22-chats-list.xml"
+
+# ---- 8b. chat long-press: mark as unread ----
+long_press_text "Pulse B" || true
+sleep 2
+dump_ui 22b-chat-sheet
+check "chat sheet mark as unread" "Mark as unread" "$OUT/22b-chat-sheet.xml"
+tap_text "Mark as unread" exact || true
+sleep 3
+dump_ui 22c-unread
+if grep -q 'text="1"' "$OUT/22c-unread.xml" 2>/dev/null; then echo "mark as unread badge: YES" >> "$OUT/checks.txt"; else echo "mark as unread badge: NO" >> "$OUT/checks.txt"; fi
+
+# ---- 9. settings extras: starred, blocked, version ----
+tap_text "SETTINGS" exact || true
+sleep 2
+scroll_down; scroll_down; sleep 1
+dump_ui 23-settings-chats
+check "settings starred row" "STARRED MESSAGES" "$OUT/23-settings-chats.xml"
+check "settings blocked row" "BLOCKED USERS" "$OUT/23-settings-chats.xml"
+check "settings delete account row" "DELETE ACCOUNT" "$OUT/23-settings-chats.xml"
+tap_text "STARRED MESSAGES" exact || true
+sleep 4
+shot 24-starred 1
+dump_ui 24-starred
+check "starred screen shows message" "Hey B from Ace" "$OUT/24-starred.xml"
+tap_text "←" exact || true
+sleep 2
+scroll_down; scroll_down; sleep 1
+tap_text "BLOCKED USERS" exact || true
+sleep 3
+dump_ui 25-blocked
+check "blocked screen empty" "No one is blocked" "$OUT/25-blocked.xml"
+tap_text "←" exact || true
+sleep 2
+scroll_down; scroll_down; scroll_down; scroll_down; scroll_down; scroll_down; scroll_down; scroll_down; sleep 1
+dump_ui 26-settings-bottom
+check "settings version 1.1" "PULSE v1.1" "$OUT/26-settings-bottom.xml"
+
+# ---- API: delete account removes the login ----
+UC="pulsedel${RUN}"; PC="pulsepass123"
+curl -s -X POST "$URL/rest/v1/rpc/pulse_signup" -H "apikey: $ANON" -H "Content-Type: application/json" -d "{\"p_username\":\"$UC\",\"p_password\":\"$PC\",\"p_display_name\":\"Del Test\"}" > /dev/null
+JD=$(curl -s -X POST "$URL/auth/v1/token?grant_type=password" -H "apikey: $ANON" -H "Content-Type: application/json" -d "{\"email\":\"$UC@pulse.app\",\"password\":\"$PC\"}")
+TD=$(python3 -c "import sys,json; print(json.loads(sys.argv[1]).get('access_token',''))" "$JD" 2>/dev/null)
+if [ -n "$TD" ]; then
+  curl -s -X POST "$URL/rest/v1/rpc/pulse_delete_account" -H "apikey: $ANON" -H "Authorization: Bearer $TD" -H "Content-Type: application/json" -d '{}' > "$OUT/delete_account.txt"
+  sleep 1
+  JD2=$(curl -s -X POST "$URL/auth/v1/token?grant_type=password" -H "apikey: $ANON" -H "Content-Type: application/json" -d "{\"email\":\"$UC@pulse.app\",\"password\":\"$PC\"}")
+  T2=$(python3 -c "import sys,json; print(json.loads(sys.argv[1]).get('access_token',''))" "$JD2" 2>/dev/null)
+  if [ -z "$T2" ]; then echo "delete account removes login: YES" >> "$OUT/checks.txt"; else echo "delete account removes login: NO" >> "$OUT/checks.txt"; fi
+else
+  echo "delete account removes login: NO (could not sign up test account)" >> "$OUT/checks.txt"
+fi
 
 # ---- logs ----
 adb logcat -d | grep -i "FATAL EXCEPTION" > "$OUT/crash.txt" || true

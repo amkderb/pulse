@@ -78,6 +78,8 @@ class Realtime {
                     .put(pc("pulse_chat_settings"))
                     .put(pc("pulse_statuses"))
                     .put(pc("pulse_message_deletions"))
+                    .put(pc("pulse_polls"))
+                    .put(pc("pulse_poll_votes"))
                 val config = obj(
                     "broadcast" to obj("self" to false, "ack" to false),
                     "presence" to obj("key" to uid),

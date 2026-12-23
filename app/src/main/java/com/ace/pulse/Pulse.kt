@@ -87,6 +87,8 @@ private val isoIn: SimpleDateFormat get() = SimpleDateFormat("yyyy-MM-dd'T'HH:mm
 
 fun nowIso(): String = isoOut.format(Date())
 
+fun isoFrom(ts: Long): String = isoOut.format(Date(ts))
+
 fun parseTs(s: String?): Long {
     if (s.isNullOrBlank()) return 0L
     return try {

@@ -26,6 +26,8 @@ sealed class Nav {
     data class ChatInfo(val id: String) : Nav()
     data class StatusView(val userId: String) : Nav()
     object NewGroup : Nav()
+    object Starred : Nav()
+    object Blocked : Nav()
 }
 
 object Store {
@@ -235,7 +237,8 @@ object Store {
 
     suspend fun loadOpen(id: String, silent: Boolean) {
         try {
-            val list = withContext(Dispatchers.IO) { SB.loadMessages(id) }
+            val cleared = parseTs(chats.firstOrNull { it.id == id }?.clearedBefore)
+            val list = withContext(Dispatchers.IO) { SB.loadMessages(id) }.filter { cleared <= 0L || parseTs(it.createdAt) > cleared }
             if (openChatId == id) {
                 openMessages.clear()
                 openMessages.addAll(list)
@@ -413,6 +416,79 @@ object Store {
                 }
             } catch (e: Exception) {
                 toast(SB.appCtx, e.message ?: "Star failed")
+            }
+        }
+    }
+
+    fun sendPoll(chatId: String, question: String, options: List<String>, onDone: (String?) -> Unit = {}) {
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) { SB.sendPoll(chatId, question, options) }
+                if (openChatId == chatId) loadOpen(chatId, true)
+                refreshChatsSoon()
+                onDone(null)
+            } catch (e: Exception) {
+                onDone(e.message ?: "Could not create poll")
+            }
+        }
+    }
+
+    fun votePoll(chatId: String, pollId: String, optionIdx: Int) {
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) { SB.votePoll(pollId, optionIdx) }
+                if (openChatId == chatId) loadOpen(chatId, true)
+            } catch (e: Exception) {
+                toast(SB.appCtx, e.message ?: "Vote failed")
+            }
+        }
+    }
+
+    fun pinMessage(chatId: String, messageId: String?) {
+        updateChat(chatId) { it.copy(pinnedMessageId = messageId) }
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) { SB.patchSettings(chatId, obj("pinned_message_id" to messageId)) }
+                refreshChatsSoon()
+            } catch (e: Exception) {
+                toast(SB.appCtx, e.message ?: "Could not pin")
+            }
+        }
+    }
+
+    fun markUnread(chat: Chat) {
+        val lm = chat.lastMessage ?: return
+        val at = isoFrom((parseTs(lm.createdAt) - 1000L).coerceAtLeast(0L))
+        updateChat(chat.id) { it.copy(unread = 1, lastReadAt = at) }
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) { SB.patchSettings(chat.id, obj("last_read_at" to at)) }
+            } catch (e: Exception) {
+                toast(SB.appCtx, e.message ?: "Could not mark unread")
+            }
+        }
+    }
+
+    fun uploadGroupIcon(chatId: String, bytes: ByteArray, mime: String, onDone: (String?) -> Unit = {}) {
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) { SB.uploadGroupIcon(chatId, bytes, mime) }
+                refreshChatsSoon()
+                onDone(null)
+            } catch (e: Exception) {
+                onDone(e.message ?: "Upload failed")
+            }
+        }
+    }
+
+    fun deleteAccount(onDone: (String?) -> Unit = {}) {
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) { SB.deleteAccount() }
+                onLoggedOut()
+                onDone(null)
+            } catch (e: Exception) {
+                onDone(e.message ?: "Could not delete account")
             }
         }
     }
@@ -605,6 +681,10 @@ object Store {
                 }
                 "pulse_chat_members", "pulse_chats", "pulse_chat_settings" -> refreshChatsSoon()
                 "pulse_statuses" -> refreshStatusesSoon()
+                "pulse_polls", "pulse_poll_votes" -> {
+                    val cid = openChatId
+                    if (cid != null) scope.launch { loadOpen(cid, true) }
+                }
                 "pulse_message_deletions" -> {
                     val row = if (type == "DELETE") old else rec
                     if (row != null && row.s("user_id") == SB.uid) openMessages.removeAll { it.id == row.s("message_id") }

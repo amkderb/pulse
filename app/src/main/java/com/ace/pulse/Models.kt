@@ -99,6 +99,9 @@ data class Chat(
     var pinHash: String? = null,
     var wallpaper: String = "ink",
     var lastReadAt: String? = null,
+    var clearedBefore: String? = null,
+    var pinnedMessageId: String? = null,
+    var description: String = "",
     var members: List<User> = emptyList(),
     var lastMessage: LastMsg? = null,
     var unread: Int = 0
@@ -134,7 +137,17 @@ data class Message(
     val createdAt: String,
     var expiresAt: String? = null,
     var clientTag: String? = null,
-    var reactions: List<Reaction> = emptyList()
+    var reactions: List<Reaction> = emptyList(),
+    var poll: Poll? = null
+)
+
+data class PollVote(val pollId: String, val userId: String, val optionIdx: Int)
+
+data class Poll(
+    val messageId: String,
+    val question: String,
+    val options: List<String>,
+    val votes: List<PollVote> = emptyList()
 )
 
 fun parseMessage(o: JSONObject, starIds: Set<String> = emptySet()): Message {

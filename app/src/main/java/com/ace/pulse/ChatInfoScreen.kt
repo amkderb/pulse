@@ -1,6 +1,8 @@
 package com.ace.pulse
 
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -57,6 +59,27 @@ fun ChatInfoScreen(chatId: String) {
     var blocked by remember { mutableStateOf(false) }
     var addOpen by remember { mutableStateOf(false) }
     var nameEdit by remember { mutableStateOf(chat.name) }
+    var descEdit by remember { mutableStateOf(chat.description) }
+    val pickIcon = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        Store.pickingFile = false
+        if (uri != null) {
+            Store.scope.launch {
+                try {
+                    val bytes = withContext(Dispatchers.IO) {
+                        ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: ByteArray(0)
+                    }
+                    if (bytes.size > 5 * 1024 * 1024) {
+                        toast(ctx, "Photo must be under 5 MB")
+                    } else {
+                        val mime = ctx.contentResolver.getType(uri) ?: "image/jpeg"
+                        Store.uploadGroupIcon(chatId, bytes, mime) { err -> toast(ctx, err ?: "Group photo updated") }
+                    }
+                } catch (e: Exception) {
+                    toast(ctx, e.message ?: "Upload failed")
+                }
+            }
+        }
+    }
 
     LaunchedEffect(chatId) {
         try {
@@ -89,13 +112,25 @@ fun ChatInfoScreen(chatId: String) {
                 if (status.isNotBlank()) Text(status, color = if (Store.online[other.id] == true) C.Emerald else C.Dim, fontSize = 11.sp, modifier = Modifier.fillMaxWidth().padding(top = 2.dp), textAlign = TextAlign.Center)
             } else {
                 Text("${chat.members.size} members", color = C.Muted, fontSize = 12.sp, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
+                if (chat.description.isNotBlank()) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(chat.description, color = C.Text, fontSize = 13.sp, modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp), textAlign = TextAlign.Center)
+                }
             }
             if (isGroup && chat.isAdmin(myId)) {
                 Spacer(Modifier.height(12.dp))
+                PButton("CHANGE GROUP PHOTO", { Store.pickingFile = true; pickIcon.launch("image/*") }, Modifier.fillMaxWidth(), color = C.Card2, textColor = C.Mint)
+                Spacer(Modifier.height(10.dp))
                 PField(nameEdit, { nameEdit = it }, "Group name", Modifier.fillMaxWidth())
                 Spacer(Modifier.height(6.dp))
                 PButton("RENAME GROUP", {
                     if (nameEdit.isNotBlank()) Store.patchChat(chatId, obj("name" to nameEdit.trim())) { toast(ctx, "Group renamed") }
+                }, Modifier.fillMaxWidth(), color = C.Card2, textColor = C.Text)
+                Spacer(Modifier.height(10.dp))
+                PField(descEdit, { descEdit = it }, "Group description", Modifier.fillMaxWidth())
+                Spacer(Modifier.height(6.dp))
+                PButton("SAVE DESCRIPTION", {
+                    Store.patchChat(chatId, obj("description" to descEdit.trim())) { toast(ctx, "Description saved") }
                 }, Modifier.fillMaxWidth(), color = C.Card2, textColor = C.Text)
             }
             SectionTitle("MEMBERS")

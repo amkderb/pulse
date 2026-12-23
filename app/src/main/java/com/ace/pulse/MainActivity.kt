@@ -103,6 +103,8 @@ fun PulseRoot() {
             nav is Nav.ChatInfo -> ChatInfoScreen(nav.id)
             nav is Nav.StatusView -> StatusViewerScreen(nav.userId)
             nav is Nav.NewGroup -> NewGroupScreen()
+            nav is Nav.Starred -> StarredScreen()
+            nav is Nav.Blocked -> BlockedScreen()
         }
     }
 }

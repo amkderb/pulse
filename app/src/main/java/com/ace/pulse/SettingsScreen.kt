@@ -1,9 +1,11 @@
 package com.ace.pulse
 
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -21,6 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -53,6 +56,7 @@ fun SettingsScreen() {
     var pinOpen by remember { mutableStateOf(false) }
     var pinOffOpen by remember { mutableStateOf(false) }
     var logoutOpen by remember { mutableStateOf(false) }
+    var deleteOpen by remember { mutableStateOf(false) }
     var backupPath by remember { mutableStateOf<String?>(null) }
     var backupErr by remember { mutableStateOf<String?>(null) }
     val pickAvatar = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
@@ -149,6 +153,18 @@ fun SettingsScreen() {
             Spacer(Modifier.height(8.dp))
             Text("Chat locks live inside each chat menu (⋮ → Lock chat) and hide the chat under the Locked section.", color = C.Dim, fontSize = 11.sp)
         }
+        SectionTitle("CHATS")
+        CardBox {
+            PButton("STARRED MESSAGES", { Store.nav = Nav.Starred }, Modifier.fillMaxWidth(), color = C.Card2, textColor = C.Text)
+            Spacer(Modifier.height(8.dp))
+            PButton("BLOCKED USERS", { Store.nav = Nav.Blocked }, Modifier.fillMaxWidth(), color = C.Card2, textColor = C.Text)
+        }
+        SectionTitle("DANGER ZONE")
+        CardBox {
+            Text("Delete account removes your profile, chats and messages for good.", color = C.Muted, fontSize = 12.sp)
+            Spacer(Modifier.height(8.dp))
+            PButton("DELETE ACCOUNT", { deleteOpen = true }, Modifier.fillMaxWidth(), color = C.Danger, textColor = Color.White)
+        }
         SectionTitle("NOTIFICATIONS")
         CardBox {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -186,7 +202,7 @@ fun SettingsScreen() {
                 Text("Connected to Supabase · " + (if (Store.rtConnected) "live realtime" else "connecting..."), color = C.Text, fontSize = 13.sp)
             }
             Spacer(Modifier.height(3.dp))
-            Text("PULSE v1.0 · build ${BuildConfig.GIT_SHA.take(7)}", color = C.Dim, fontSize = 11.sp)
+            Text("PULSE v${BuildConfig.VERSION_NAME} · build ${BuildConfig.GIT_SHA.take(7)}", color = C.Dim, fontSize = 11.sp)
             Spacer(Modifier.height(8.dp))
             PButton("ASK PALLY", {
                 openUrl(ctx, "https://wa.me/" + SB.PALLY_NUMBER + "?text=" + Uri.encode("Hey Pally, I'm using Pulse"))
@@ -217,5 +233,111 @@ fun SettingsScreen() {
         ConfirmDialog("Log out?", "You will need your username and password to sign back in.", "LOG OUT", onConfirm = {
             Store.onLoggedOut()
         }, onDismiss = { logoutOpen = false })
+    }
+    if (deleteOpen) {
+        ConfirmDialog("Delete account?", "This permanently deletes your Pulse account, profile, chats and messages. It cannot be undone.", "DELETE", onConfirm = {
+            Store.deleteAccount { err -> if (err != null) toast(ctx, err) }
+        }, onDismiss = { deleteOpen = false })
+    }
+}
+
+@Composable
+fun StarredScreen() {
+    BackHandler { Store.nav = Nav.Home }
+    var list by remember { mutableStateOf<List<Message>?>(null) }
+    var err by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(Unit) {
+        try {
+            list = withContext(Dispatchers.IO) { SB.starredMessages() }
+        } catch (e: Exception) {
+            list = emptyList()
+            err = e.message
+        }
+    }
+    Column(Modifier.fillMaxSize().background(C.Bg)) {
+        Row(Modifier.fillMaxWidth().background(C.Card).padding(horizontal = 6.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("←", fontSize = 22.sp, color = C.Text, modifier = Modifier.clip(CircleShape).clickable { Store.nav = Nav.Home }.padding(horizontal = 10.dp, vertical = 2.dp))
+            Text("STARRED MESSAGES", color = C.Gold, fontWeight = FontWeight.Bold, fontSize = 15.sp, letterSpacing = 1.sp)
+        }
+        val l = list
+        if (l == null) {
+            Text("Loading...", color = C.Muted, fontSize = 13.sp, modifier = Modifier.padding(20.dp))
+        } else if (l.isEmpty()) {
+            Text(err ?: "No starred messages yet. Long-press a message and tap Star.", color = C.Muted, fontSize = 13.sp, modifier = Modifier.padding(20.dp))
+        } else {
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(12.dp)) {
+                for (m in l) {
+                    val chat = Store.chats.firstOrNull { it.id == m.chatId }
+                    Column(
+                        Modifier.fillMaxWidth().padding(vertical = 5.dp).clip(RoundedCornerShape(12.dp)).background(C.Card).clickable {
+                            Store.nav = Nav.Home
+                            Store.openChat(m.chatId)
+                        }.padding(12.dp)
+                    ) {
+                        Text(
+                            (chat?.title(SB.uid) ?: "Chat") + " · " + (Store.users[m.senderId]?.name() ?: if (m.senderId == SB.uid) "You" else "Message"),
+                            color = C.Gold, fontSize = 11.sp, fontWeight = FontWeight.Bold
+                        )
+                        Spacer(Modifier.height(3.dp))
+                        Text(replyLabel(m), color = C.Text, fontSize = 14.sp)
+                        Spacer(Modifier.height(3.dp))
+                        Text(clock(parseTs(m.createdAt)), color = C.Dim, fontSize = 10.sp)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun BlockedScreen() {
+    val ctx = LocalContext.current
+    BackHandler { Store.nav = Nav.Home }
+    var list by remember { mutableStateOf<List<User>?>(null) }
+    var err by remember { mutableStateOf<String?>(null) }
+    var tick by remember { mutableStateOf(0) }
+    LaunchedEffect(tick) {
+        try {
+            list = withContext(Dispatchers.IO) { SB.blockedUsers() }
+        } catch (e: Exception) {
+            list = emptyList()
+            err = e.message
+        }
+    }
+    Column(Modifier.fillMaxSize().background(C.Bg)) {
+        Row(Modifier.fillMaxWidth().background(C.Card).padding(horizontal = 6.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("←", fontSize = 22.sp, color = C.Text, modifier = Modifier.clip(CircleShape).clickable { Store.nav = Nav.Home }.padding(horizontal = 10.dp, vertical = 2.dp))
+            Text("BLOCKED USERS", color = C.Gold, fontWeight = FontWeight.Bold, fontSize = 15.sp, letterSpacing = 1.sp)
+        }
+        val l = list
+        if (l == null) {
+            Text("Loading...", color = C.Muted, fontSize = 13.sp, modifier = Modifier.padding(20.dp))
+        } else if (l.isEmpty()) {
+            Text(err ?: "No one is blocked", color = C.Muted, fontSize = 13.sp, modifier = Modifier.padding(20.dp))
+        } else {
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(12.dp)) {
+                for (u in l) {
+                    Row(Modifier.fillMaxWidth().padding(vertical = 5.dp).clip(RoundedCornerShape(12.dp)).background(C.Card).padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        UserAvatar(u, "?", u.id, 40.dp)
+                        Spacer(Modifier.width(10.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(u.name(), color = C.Text, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                            Text("@" + u.username, color = C.Muted, fontSize = 11.sp)
+                        }
+                        PButton("UNBLOCK", {
+                            Store.scope.launch {
+                                try {
+                                    withContext(Dispatchers.IO) { SB.unblock(u.id) }
+                                    toast(ctx, "Unblocked")
+                                    tick += 1
+                                } catch (e: Exception) {
+                                    toast(ctx, e.message ?: "Failed")
+                                }
+                            }
+                        }, color = C.Card2, textColor = C.Text)
+                    }
+                }
+            }
+        }
     }
 }

@@ -110,6 +110,7 @@ fun ChatScreen(chatId: String) {
     var clearOpen by remember { mutableStateOf(false) }
     var leaveOpen by remember { mutableStateOf(false) }
     var searchOpen by remember { mutableStateOf(false) }
+    var pollOpen by remember { mutableStateOf(false) }
     var searchQ by remember { mutableStateOf("") }
     var imgOpen by remember { mutableStateOf<String?>(null) }
     var lastTyping by remember { mutableStateOf(0L) }
@@ -318,6 +319,32 @@ fun ChatScreen(chatId: String) {
         if (searchOpen) {
             PField(searchQ, { searchQ = it }, "Search in chat", Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp))
         }
+        if (chat.pinnedMessageId != null) {
+            val pm = Store.openMessages.firstOrNull { it.id == chat.pinnedMessageId }
+            Row(
+                Modifier.fillMaxWidth().background(C.Bg2).clickable {
+                    val idx = Store.openMessages.indexOfFirst { it.id == chat.pinnedMessageId }
+                    if (idx >= 0) Store.scope.launch {
+                        try {
+                            listState.animateScrollToItem(idx)
+                        } catch (_: Exception) {
+                        }
+                    }
+                }.padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("📌", fontSize = 14.sp)
+                Spacer(Modifier.width(8.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        "Pinned message" + (if (pm != null) " · " + (Store.users[pm.senderId]?.name() ?: if (pm.senderId == SB.uid) "You" else "Message") else ""),
+                        color = C.Gold, fontSize = 10.sp, fontWeight = FontWeight.Bold
+                    )
+                    Text(if (pm != null) replyLabel(pm) else "Tap to view", color = C.Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                Text("✕", color = C.Muted, fontSize = 14.sp, modifier = Modifier.clip(CircleShape).clickable { Store.pinMessage(chatId, null) }.padding(6.dp))
+            }
+        }
         if (chat.disappearingSeconds > 0) {
             Text("⏱ Disappearing messages: ${disappearingLabel(chat.disappearingSeconds)}", color = C.Gold, fontSize = 11.sp, modifier = Modifier.fillMaxWidth().background(C.Bg2).padding(horizontal = 14.dp, vertical = 4.dp))
         }
@@ -417,6 +444,8 @@ fun ChatScreen(chatId: String) {
             }
             MenuRow("Forward", "➡") { forwardFor = sel; selected = null }
             MenuRow(if (sel.starred) "Remove star" else "Star", "★") { Store.star(chatId, sel); selected = null }
+            val isPinned = chat.pinnedMessageId == sel.id
+            MenuRow(if (isPinned) "Unpin message" else "Pin message", "📌") { Store.pinMessage(chatId, if (isPinned) null else sel.id); selected = null }
             if (sel.senderId == SB.uid && sel.kind == "text" && !sel.deletedForAll) {
                 MenuRow("Edit", "✏") { editFor = sel; selected = null }
             }
@@ -430,7 +459,15 @@ fun ChatScreen(chatId: String) {
             MenuRow("File / document", "📄") { attachOpen = false; Store.pickingFile = true; pickFile.launch("*/*") }
             MenuRow("Sticker", "⭐") { attachOpen = false; stickerOpen = true }
             MenuRow("GIF", "🎞") { attachOpen = false; gifOpen = true }
+            MenuRow("Poll", "📊") { attachOpen = false; pollOpen = true }
         }
+    }
+
+    if (pollOpen) {
+        PollDialog(onDismiss = { pollOpen = false }, onCreate = { q, opts ->
+            Store.sendPoll(chatId, q, opts) { err -> if (err != null) toast(ctx, err) }
+            pollOpen = false
+        })
     }
 
     if (stickerOpen) {
@@ -686,6 +723,41 @@ private fun ReportDialog(onDismiss: () -> Unit, onSubmit: (String) -> Unit) {
         title = { Text("Report user", color = C.Text, fontWeight = FontWeight.Bold) },
         text = { PField(reason, { reason = it }, "What happened?", Modifier.fillMaxWidth(), singleLine = false) },
         confirmButton = { TextButton(onClick = { onSubmit(reason.ifBlank { "Reported from chat" }) }) { Text("REPORT", color = C.Danger, fontWeight = FontWeight.Bold) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("CANCEL", color = C.Muted) } }
+    )
+}
+
+
+@Composable
+private fun PollDialog(onDismiss: () -> Unit, onCreate: (String, List<String>) -> Unit) {
+    var question by remember { mutableStateOf("") }
+    val options = remember { mutableStateListOf("", "") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = C.Card,
+        title = { Text("New poll", color = C.Text, fontWeight = FontWeight.Bold) },
+        text = {
+            Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
+                PField(question, { question = it }, "Question", Modifier.fillMaxWidth())
+                Spacer(Modifier.height(8.dp))
+                for (i in options.indices) {
+                    PField(options[i], { options[i] = it }, "Option ${i + 1}", Modifier.fillMaxWidth().padding(bottom = 6.dp))
+                }
+                if (options.size < 4) {
+                    Text(
+                        "＋ ADD OPTION", color = C.Mint, fontWeight = FontWeight.Bold, fontSize = 12.sp,
+                        modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable { options.add("") }.padding(8.dp)
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                val q = question.trim()
+                val opts = options.map { it.trim() }.filter { it.isNotEmpty() }
+                if (q.isNotEmpty() && opts.size >= 2) onCreate(q, opts)
+            }) { Text("CREATE POLL", color = C.Emerald, fontWeight = FontWeight.Bold) }
+        },
         dismissButton = { TextButton(onClick = onDismiss) { Text("CANCEL", color = C.Muted) } }
     )
 }

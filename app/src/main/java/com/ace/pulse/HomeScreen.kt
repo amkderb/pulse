@@ -314,6 +314,10 @@ private fun ChatsTab() {
                 Store.markRead(sc.id)
                 sheetChat = null
             }
+            if (sc.unread == 0 && sc.lastMessage != null) MenuRow("Mark as unread", "🔵") {
+                Store.markUnread(sc)
+                sheetChat = null
+            }
             MenuRow("Chat info", "ℹ") {
                 sheetChat = null
                 Store.nav = Nav.ChatInfo(sc.id)

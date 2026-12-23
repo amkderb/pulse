@@ -59,6 +59,7 @@ fun replyLabel(m: Message?): String {
         "file" -> m.mediaName ?: "File"
         "sticker" -> m.body
         "gif" -> "GIF"
+        "poll" -> "Poll: " + m.body
         else -> m.body
     }
 }
@@ -117,6 +118,7 @@ fun MessageRow(msg: Message, chat: Chat, isGroup: Boolean, replyMsg: Message?, o
                     "file" -> FileRow(msg)
                     "voice" -> VoicePlayer(msg)
                     "sticker" -> Text(msg.body, fontSize = 54.sp)
+                    "poll" -> PollBlock(msg, mine)
                     else -> if (msg.deletedForAll) DeletedText() else Text(msg.body, color = C.Text, fontSize = 15.sp)
                 }
                 Row(Modifier.align(Alignment.End).padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -294,5 +296,47 @@ fun VoicePlayer(msg: Message) {
         }
         Spacer(Modifier.width(6.dp))
         Text(formatDur(msg.mediaDurationMs), color = C.Muted, fontSize = 10.sp)
+    }
+}
+
+
+@Composable
+fun PollBlock(msg: Message, mine: Boolean) {
+    val poll = msg.poll
+    val textCol = if (mine) C.Ink else C.Text
+    val subCol = if (mine) C.Ink.copy(alpha = 0.7f) else C.Muted
+    val opts = poll?.options ?: emptyList()
+    val votes = poll?.votes ?: emptyList()
+    val total = votes.size
+    val myVote = votes.firstOrNull { it.userId == SB.uid }?.optionIdx
+    Column(Modifier.width(236.dp)) {
+        Text("POLL", color = subCol, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+        Spacer(Modifier.height(3.dp))
+        Text(poll?.question?.ifBlank { msg.body } ?: msg.body, color = textCol, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(6.dp))
+        for ((idx, opt) in opts.withIndex()) {
+            val count = votes.count { it.optionIdx == idx }
+            val pct = if (total == 0) 0f else count.toFloat() / total
+            val selected = myVote == idx
+            Box(
+                Modifier.fillMaxWidth().padding(vertical = 2.dp).clip(RoundedCornerShape(9.dp))
+                    .background(if (mine) C.Ink.copy(alpha = 0.10f) else C.Card2)
+                    .clickable(enabled = poll != null) { poll?.let { Store.votePoll(msg.chatId, it.messageId, idx) } }
+            ) {
+                if (count > 0) {
+                    Box(Modifier.fillMaxWidth(pct.coerceAtLeast(0.12f)).height(30.dp).clip(RoundedCornerShape(9.dp)).background(if (mine) C.Ink.copy(alpha = 0.20f) else C.Emerald.copy(alpha = 0.30f)))
+                }
+                Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(opt, color = textCol, fontSize = 13.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (selected) Text("✓ ", color = if (mine) C.Ink else C.Mint, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    Text("$count", color = subCol, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+        Spacer(Modifier.height(3.dp))
+        Text(
+            if (total == 0) "Tap an option to vote" else "$total vote" + (if (total == 1) "" else "s") + (if (myVote == null) " · tap to vote" else ""),
+            color = subCol, fontSize = 10.sp
+        )
     }
 }

@@ -10,6 +10,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
+import java.util.UUID
 import java.util.concurrent.TimeUnit
 
 class ApiException(val code: Int, message: String) : Exception(message)
@@ -277,7 +278,7 @@ object SB {
             val st = settingsMap[cid]
             val c = Chat(
                 id = cid, kind = o.optString("kind", "dm"), name = o.s("name"), iconPath = o.sn("icon_path"),
-                createdBy = o.s("created_by"), disappearingSeconds = o.i("disappearing_seconds"),
+                createdBy = o.s("created_by"), disappearingSeconds = o.i("disappearing_seconds"), description = o.s("description"),
                 members = membersMap[cid] ?: emptyList(),
                 lastMessage = lastMap[cid]?.let { parseLastMsg(it) },
                 unread = unreadMap[cid] ?: 0
@@ -285,7 +286,7 @@ object SB {
             if (st != null) {
                 c.pinned = st.b("pinned"); c.archived = st.b("archived"); c.muted = st.b("muted")
                 c.locked = st.b("locked"); c.pinHash = st.sn("lock_pin"); c.wallpaper = st.optString("wallpaper", "ink")
-                c.lastReadAt = st.sn("last_read_at")
+                c.lastReadAt = st.sn("last_read_at"); c.clearedBefore = st.sn("cleared_before"); c.pinnedMessageId = st.sn("pinned_message_id")
             }
             out.add(c)
         }
@@ -329,6 +330,33 @@ object SB {
     }
 
     // ---------- messages ----------
+    private fun attachPolls(list: MutableList<Message>, chatId: String? = null, ids: List<String>? = null) {
+        if (list.isEmpty()) return
+        val pollArr = try {
+            if (chatId != null) ja(call("GET", "/rest/v1/pulse_polls?chat_id=eq.$chatId&select=*,pulse_poll_votes(*)"))
+            else ja(call("GET", "/rest/v1/pulse_polls?message_id=in.(${ids!!.joinToString(",")})&select=*,pulse_poll_votes(*)"))
+        } catch (_: Exception) {
+            return
+        }
+        val map = HashMap<String, Poll>()
+        for (i in 0 until pollArr.length()) {
+            val po = pollArr.optJSONObject(i) ?: continue
+            val opts = mutableListOf<String>()
+            val oa = po.optJSONArray("options")
+            if (oa != null) for (k in 0 until oa.length()) opts.add(oa.optString(k, ""))
+            val votes = mutableListOf<PollVote>()
+            val va = po.optJSONArray("pulse_poll_votes")
+            if (va != null) for (k in 0 until va.length()) {
+                va.optJSONObject(k)?.let { v -> votes.add(PollVote(po.s("message_id"), v.s("user_id"), v.i("option_idx"))) }
+            }
+            map[po.s("message_id")] = Poll(po.s("message_id"), po.s("question"), opts, votes)
+        }
+        for (m in list) {
+            val pl = map[m.id]
+            if (pl != null) m.poll = pl
+        }
+    }
+
     fun loadMessages(chatId: String): List<Message> {
         val arr = ja(call("GET", "/rest/v1/pulse_messages?chat_id=eq.$chatId&order=created_at.asc&limit=150&select=*,pulse_message_reactions(*)"))
         val starArr = ja(call("GET", "/rest/v1/pulse_message_stars?user_id=eq.$uid&select=message_id"))
@@ -338,7 +366,51 @@ object SB {
         }
         val out = mutableListOf<Message>()
         for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { out.add(parseMessage(it, stars)) }
+        if (out.any { it.kind == "poll" }) attachPolls(out, chatId = chatId)
         return out
+    }
+
+    fun sendPoll(chatId: String, question: String, options: List<String>): Message {
+        val m = sendMessage(chatId, "poll", question, clientTag = UUID.randomUUID().toString())
+        val arr = JSONArray()
+        options.forEach { arr.put(it) }
+        call("POST", "/rest/v1/pulse_polls", obj("message_id" to m.id, "chat_id" to chatId, "question" to question, "options" to arr).toString())
+        return m
+    }
+
+    fun votePoll(pollId: String, optionIdx: Int) {
+        call("POST", "/rest/v1/pulse_poll_votes", obj("poll_id" to pollId, "user_id" to uid, "option_idx" to optionIdx).toString(), extra = mapOf("Prefer" to "resolution=merge-duplicates,return=representation"))
+    }
+
+    fun uploadGroupIcon(chatId: String, bytes: ByteArray, mime: String): String {
+        val path = "groups/$chatId/${System.currentTimeMillis()}.jpg"
+        upload(path, bytes, mime)
+        patchChat(chatId, obj("icon_path" to path))
+        return path
+    }
+
+    fun starredMessages(): List<Message> {
+        val starArr = ja(call("GET", "/rest/v1/pulse_message_stars?user_id=eq.$uid&select=message_id"))
+        val ids = mutableListOf<String>()
+        for (i in 0 until starArr.length()) starArr.optJSONObject(i)?.s("message_id")?.let { if (it.isNotEmpty()) ids.add(it) }
+        if (ids.isEmpty()) return emptyList()
+        val arr = ja(call("GET", "/rest/v1/pulse_messages?id=in.(${ids.joinToString(",")})&order=created_at.desc&limit=200&select=*,pulse_message_reactions(*)"))
+        val starSet = ids.toSet()
+        val out = mutableListOf<Message>()
+        for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { out.add(parseMessage(it, starSet)) }
+        if (out.any { it.kind == "poll" }) attachPolls(out, ids = out.filter { it.kind == "poll" }.map { it.id })
+        return out
+    }
+
+    fun blockedUsers(): List<User> {
+        val arr = ja(call("GET", "/rest/v1/pulse_blocks?blocker_id=eq.$uid&select=blocked_id"))
+        val ids = mutableListOf<String>()
+        for (i in 0 until arr.length()) arr.optJSONObject(i)?.s("blocked_id")?.let { if (it.isNotEmpty()) ids.add(it) }
+        return usersByIds(ids)
+    }
+
+    fun deleteAccount() {
+        call("POST", "/rest/v1/rpc/pulse_delete_account", "{}")
     }
 
     fun chatMedia(chatId: String): List<Message> {
