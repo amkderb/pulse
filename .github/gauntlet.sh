@@ -854,10 +854,15 @@ check "select bar count one" "1 selected" "$OUT/29b-selecting.xml"
 check "select bar star button" "STAR" "$OUT/29b-selecting.xml"
 check "select bar delete button" "DELETE" "$OUT/29b-selecting.xml"
 check "select bar copy button" "COPY" "$OUT/29b-selecting.xml"
+check "select bar select all" "SELECT ALL" "$OUT/29b-selecting.xml"
 tap_text "Hey B from Ace" exact || true
 sleep 1
 dump_ui 29c-two
 check "select bar count two" "2 selected" "$OUT/29c-two.xml"
+tap_text "SELECT ALL" exact || true
+sleep 1
+dump_ui 29c-select-all
+if grep -qE 'text="([3-9]|[1-9][0-9]+) selected"' "$OUT/29c-select-all.xml" 2>/dev/null; then echo "select all picks every message: YES" >> "$OUT/checks.txt"; else echo "select all picks every message: NO" >> "$OUT/checks.txt"; fi
 shot 29c-select 1
 tap_text "STAR" exact || true
 sleep 3
@@ -905,6 +910,27 @@ sleep 2
 dump_ui 30b-call-ended
 check "call ended back in chat" "Message" "$OUT/30b-call-ended.xml"
 if grep -qF "CANCEL CALL" "$OUT/30b-call-ended.xml" 2>/dev/null; then echo "call overlay closed: NO" >> "$OUT/checks.txt"; else echo "call overlay closed: YES" >> "$OUT/checks.txt"; fi
+# ---- 10c. share contact card (2.1) ----
+tap_text "＋" exact || true
+sleep 2
+dump_ui 30g-attach
+check "attach sheet share contact" "Share contact" "$OUT/30g-attach.xml"
+tap_text "Share contact" exact || true
+sleep 2
+dump_ui 30h-share-contact
+check "share contact sheet" "SHARE CONTACT" "$OUT/30h-share-contact.xml"
+check "share contact lists B" "@$UB" "$OUT/30h-share-contact.xml"
+tap_text "Pulse B (@$UB)" exact || true
+sleep 4
+dump_ui 30i-contact-card
+check "contact card shown" "CONTACT CARD" "$OUT/30i-contact-card.xml"
+check "contact card username" "@$UB" "$OUT/30i-contact-card.xml"
+CC="NO"
+if [ -n "$BChat" ]; then
+  R=$(curl -s "$URL/rest/v1/pulse_messages?chat_id=eq.$BChat&kind=eq.contact&select=body&order=created_at.desc&limit=5" -H "apikey: $ANON" -H "Authorization: Bearer $TB")
+  if echo "$R" | grep -qF "$UB"; then CC="YES"; fi
+fi
+if [ "$CC" = "YES" ]; then echo "contact message reached chat: YES" >> "$OUT/checks.txt"; else echo "contact message reached chat: NO" >> "$OUT/checks.txt"; fi
 # ---- 10b. chat info: nickname, links, documents (2.0) ----
 tap_text "⋮" exact || true
 sleep 2
@@ -937,7 +963,7 @@ dump_ui 26-settings-bottom
 check "settings restore backup button" "RESTORE BACKUP" "$OUT/26-settings-bottom.xml"
 check "settings delete account button" "DELETE ACCOUNT" "$OUT/26-settings-bottom.xml"
 check "settings delete account row" "Delete account removes your profile" "$OUT/26-settings-bottom.xml"
-check "settings version 2.0" "PULSE v2.0" "$OUT/26-settings-bottom.xml"
+check "settings version 2.1" "PULSE v2.1" "$OUT/26-settings-bottom.xml"
 
 # ---- API: delete account removes the login ----
 UC="pulsedel${RUN}"; PC="pulsepass123"

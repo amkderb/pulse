@@ -122,6 +122,7 @@ fun previewOf(chat: Chat): String {
         "file" -> lm.mediaName ?: "File"
         "sticker" -> lm.body
         "gif" -> "GIF"
+        "contact" -> "👤 " + (Store.users.values.firstOrNull { it.username == lm.body }?.name() ?: lm.body)
         else -> lm.body
     }
 }

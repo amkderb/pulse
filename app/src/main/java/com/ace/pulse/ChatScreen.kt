@@ -128,6 +128,7 @@ fun ChatScreen(chatId: String) {
     var quickOpen by remember { mutableStateOf(false) }
     var selecting by remember { mutableStateOf(false) }
     var callMenuOpen by remember { mutableStateOf(false) }
+    var contactOpen by remember { mutableStateOf(false) }
     val picked = remember { mutableStateListOf<String>() }
 
     var recording by remember { mutableStateOf(false) }
@@ -306,6 +307,10 @@ fun ChatScreen(chatId: String) {
             Row(Modifier.fillMaxWidth().background(C.Card2).padding(horizontal = 6.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("✕", fontSize = 18.sp, color = C.Text, modifier = Modifier.clip(CircleShape).clickable { selecting = false; picked.clear() }.padding(horizontal = 10.dp, vertical = 4.dp))
                 Text("" + picked.size + " selected", color = C.Text, fontWeight = FontWeight.Bold, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                Text("SELECT ALL", color = C.Mint, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable {
+                    picked.clear()
+                    picked.addAll(msgs.map { it.id })
+                }.padding(horizontal = 4.dp, vertical = 4.dp))
                 Text("COPY", color = C.Mint, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable {
                     val txt = Store.openMessages.filter { it.id in picked }.joinToString("\n") { if (it.deletedForAll) "" else replyLabel(it) }.trim()
                     if (txt.isNotEmpty()) {
@@ -616,6 +621,25 @@ fun ChatScreen(chatId: String) {
             MenuRow("Poll", "📊") { attachOpen = false; pollOpen = true }
             MenuRow("Quick reply", "⚡") { attachOpen = false; quickOpen = true }
             MenuRow("Send later", "🕒") { attachOpen = false; laterOpen = true }
+            MenuRow("Share contact", "👤") { attachOpen = false; contactOpen = true }
+        }
+    }
+
+    if (contactOpen) {
+        val contacts = Store.chats.flatMap { it.members }.filter { it.id != SB.uid }.distinctBy { it.id }
+        BottomSheet(title = "SHARE CONTACT", onDismiss = { contactOpen = false }) {
+            if (contacts.isEmpty()) {
+                Text("No contacts yet. Start a chat with someone first.", color = C.Muted, fontSize = 13.sp, modifier = Modifier.padding(12.dp))
+            } else {
+                for (c in contacts) {
+                    MenuRow(c.name() + " (@" + c.username + ")", "👤") {
+                        contactOpen = false
+                        Store.send(chatId, "contact", c.username) { err ->
+                            if (err != null) toast(ctx, err ?: "Not sent") else toast(ctx, "Contact shared")
+                        }
+                    }
+                }
+            }
         }
     }
 

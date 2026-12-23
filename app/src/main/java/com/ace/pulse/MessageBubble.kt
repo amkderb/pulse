@@ -65,6 +65,7 @@ fun replyLabel(m: Message?): String {
         "sticker" -> m.body
         "gif" -> "GIF"
         "poll" -> "Poll: " + m.body
+        "contact" -> "Contact: " + m.body
         else -> m.body
     }
 }
@@ -196,6 +197,23 @@ fun MessageRow(msg: Message, chat: Chat, isGroup: Boolean, replyMsg: Message?, o
                     "voice" -> VoicePlayer(msg)
                     "sticker" -> Text(msg.body, fontSize = 54.sp)
                     "poll" -> PollBlock(msg, mine)
+                    "contact" -> {
+                        val u = Store.users.values.firstOrNull { it.username == msg.body }
+                        Column(Modifier.widthIn(max = 230.dp).clip(RoundedCornerShape(12.dp)).background(if (mine) C.Ink.copy(alpha = 0.1f) else C.Card2).clickable { if (u != null) Store.startDmAndOpen(u.id) }.padding(8.dp)) {
+                            Text("CONTACT CARD", color = if (mine) C.Ink.copy(alpha = 0.72f) else C.Gold, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                            Spacer(Modifier.height(6.dp))
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                UserAvatar(u, u?.name() ?: msg.body, u?.id ?: msg.body, 36.dp)
+                                Spacer(Modifier.width(8.dp))
+                                Column {
+                                    Text(u?.name() ?: msg.body, color = if (mine) C.Ink else C.Text, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                    Text("@" + msg.body, color = if (mine) C.Ink.copy(alpha = 0.72f) else C.Muted, fontSize = 12.sp)
+                                }
+                            }
+                            Spacer(Modifier.height(4.dp))
+                            Text("Tap to message", color = if (mine) C.Ink.copy(alpha = 0.62f) else C.Emerald, fontSize = 10.sp)
+                        }
+                    }
                     else -> if (msg.deletedForAll) DeletedText()
                     else if (isEmojiOnly(msg.body)) Text(msg.body, fontSize = 40.sp, modifier = Modifier.padding(vertical = 2.dp))
                     else if (msg.body.any { it == '@' || it == '*' || it == '_' || it == '~' || it == '`' }) Text(highlightMentions(msg.body), color = C.Text, fontSize = Store.msgFontSize)
