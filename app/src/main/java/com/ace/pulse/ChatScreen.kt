@@ -1,0 +1,689 @@
+package com.ace.pulse
+
+import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.pm.PackageManager
+import android.media.MediaRecorder
+import android.net.Uri
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.core.content.ContextCompat
+import coil.compose.AsyncImage
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import okhttp3.Request
+import java.io.File
+import java.net.URLEncoder
+
+fun disappearingLabel(sec: Int): String = when (sec) {
+    0 -> "Off"
+    300 -> "5 minutes"
+    3600 -> "1 hour"
+    86400 -> "24 hours"
+    604800 -> "7 days"
+    else -> "$sec seconds"
+}
+
+@Composable
+fun ChatScreen(chatId: String) {
+    val ctx = LocalContext.current
+    val chat = Store.chats.firstOrNull { it.id == chatId }
+    if (chat == null) {
+        LaunchedEffect(Unit) { Store.closeChat() }
+        return
+    }
+    val myId = SB.uid
+    val other = chat.other(myId)
+    val isGroup = chat.kind == "group"
+    val listState = rememberLazyListState()
+
+    var input by remember { mutableStateOf("") }
+    var replying by remember { mutableStateOf<Message?>(null) }
+    var selected by remember { mutableStateOf<Message?>(null) }
+    var menuOpen by remember { mutableStateOf(false) }
+    var attachOpen by remember { mutableStateOf(false) }
+    var stickerOpen by remember { mutableStateOf(false) }
+    var gifOpen by remember { mutableStateOf(false) }
+    var forwardFor by remember { mutableStateOf<Message?>(null) }
+    var editFor by remember { mutableStateOf<Message?>(null) }
+    var deleteFor by remember { mutableStateOf<Message?>(null) }
+    var wallpaperOpen by remember { mutableStateOf(false) }
+    var disappearOpen by remember { mutableStateOf(false) }
+    var lockOpen by remember { mutableStateOf(false) }
+    var removeLockOpen by remember { mutableStateOf(false) }
+    var reportOpen by remember { mutableStateOf(false) }
+    var blockConfirm by remember { mutableStateOf(false) }
+    var clearOpen by remember { mutableStateOf(false) }
+    var leaveOpen by remember { mutableStateOf(false) }
+    var searchOpen by remember { mutableStateOf(false) }
+    var searchQ by remember { mutableStateOf("") }
+    var imgOpen by remember { mutableStateOf<String?>(null) }
+    var lastTyping by remember { mutableStateOf(0L) }
+    var nowTick by remember { mutableStateOf(System.currentTimeMillis()) }
+
+    var recording by remember { mutableStateOf(false) }
+    var recorder by remember { mutableStateOf<MediaRecorder?>(null) }
+    var recFile by remember { mutableStateOf<File?>(null) }
+    var recStart by remember { mutableStateOf(0L) }
+    var recMs by remember { mutableStateOf(0) }
+    val wave = remember { mutableStateListOf<Int>() }
+    var recJob by remember { mutableStateOf<Job?>(null) }
+    var gifQ by remember { mutableStateOf("") }
+    var gifs by remember { mutableStateOf(listOf<String>()) }
+
+    LaunchedEffect(Unit) {
+        if (Store.openChatId != chatId) Store.openChat(chatId)
+    }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(1500)
+            nowTick = System.currentTimeMillis()
+        }
+    }
+    LaunchedEffect(Store.openMessages.size) {
+        if (Store.openMessages.isNotEmpty()) {
+            try {
+                listState.animateScrollToItem(Store.openMessages.size - 1)
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    val startRec: () -> Unit = {
+        try {
+            val f = File(ctx.cacheDir, "voice_${System.currentTimeMillis()}.m4a")
+            val r = MediaRecorder().apply {
+                setAudioSource(MediaRecorder.AudioSource.MIC)
+                setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+                setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+                setAudioSamplingRate(44100)
+                setAudioEncodingBitRate(64000)
+                setOutputFile(f.absolutePath)
+                prepare()
+                start()
+            }
+            recorder = r
+            recFile = f
+            recStart = System.currentTimeMillis()
+            recMs = 0
+            wave.clear()
+            recording = true
+            recJob = Store.scope.launch {
+                while (recording) {
+                    delay(120)
+                    try {
+                        val a = r.maxAmplitude
+                        wave.add(((a / 32767f) * 9).toInt().coerceIn(1, 9))
+                    } catch (_: Exception) {
+                    }
+                    recMs = (System.currentTimeMillis() - recStart).toInt()
+                }
+            }
+        } catch (e: Exception) {
+            recording = false
+            toast(ctx, "Could not start recording")
+        }
+    }
+    val stopRec: (Boolean) -> Unit = { send ->
+        val r = recorder
+        recorder = null
+        recording = false
+        recJob?.cancel()
+        recJob = null
+        try {
+            r?.stop()
+        } catch (_: Exception) {
+        }
+        try {
+            r?.release()
+        } catch (_: Exception) {
+        }
+        val f = recFile
+        val dur = (System.currentTimeMillis() - recStart).toInt()
+        if (send && f != null && f.exists() && dur > 500) {
+            try {
+                val bytes = f.readBytes()
+                val rid = replying?.id
+                replying = null
+                Store.sendMedia(chatId, "voice", bytes, "audio/mp4", "voice.m4a", durMs = dur, waveform = wave.take(60).joinToString(","), replyTo = rid) { err ->
+                    if (err != null) toast(ctx, err ?: "Not sent")
+                }
+            } catch (e: Exception) {
+                toast(ctx, "Could not send voice note")
+            }
+        }
+        try {
+            f?.delete()
+        } catch (_: Exception) {
+        }
+    }
+    val micPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) startRec() else toast(ctx, "Microphone permission is needed for voice notes")
+    }
+    val sendText: () -> Unit = {
+        val text = input.trim()
+        if (text.isNotEmpty()) {
+            input = ""
+            val rid = replying?.id
+            replying = null
+            Store.send(chatId, "text", text, replyTo = rid) { err ->
+                if (err != null) toast(ctx, err ?: "Not sent")
+            }
+        }
+    }
+    val sendUri: (Uri, Boolean) -> Unit = { uri, asImage ->
+        Store.scope.launch {
+            try {
+                val triple = withContext(Dispatchers.IO) {
+                    val cr = ctx.contentResolver
+                    val b = cr.openInputStream(uri)?.use { it.readBytes() } ?: throw ApiException(400, "Could not read the file")
+                    var nm = "file"
+                    cr.query(uri, null, null, null, null)?.use { c ->
+                        val idx = c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                        if (idx >= 0 && c.moveToFirst()) nm = c.getString(idx) ?: "file"
+                    }
+                    val mt = cr.getType(uri) ?: if (asImage) "image/jpeg" else "application/octet-stream"
+                    Triple(b, nm, mt)
+                }
+                if (triple.first.size > 25 * 1024 * 1024) {
+                    toast(ctx, "File is bigger than 25 MB")
+                    return@launch
+                }
+                val rid = replying?.id
+                replying = null
+                Store.sendMedia(chatId, if (asImage) "image" else "file", triple.first, triple.second, triple.second, replyTo = rid) { err ->
+                    if (err != null) toast(ctx, err ?: "Not sent")
+                }
+            } catch (e: Exception) {
+                toast(ctx, e.message ?: "Could not send file")
+            }
+        }
+    }
+    val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        Store.pickingFile = false
+        if (uri != null) sendUri(uri, true)
+    }
+    val pickFile = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        Store.pickingFile = false
+        if (uri != null) sendUri(uri, false)
+    }
+
+    BackHandler { Store.closeChat() }
+
+    val typ = Store.typing[chatId]
+    val typing = typ != null && nowTick - typ.at < 5000
+    val subtitle = when {
+        typing -> "typing..."
+        isGroup -> "${chat.members.size} members"
+        other != null && Store.online[other.id] == true -> "online"
+        other?.lastSeen != null -> "last seen " + ago(parseTs(other.lastSeen))
+        else -> ""
+    }
+    val byId = Store.openMessages.associateBy { it.id }
+    val msgs = if (searchOpen && searchQ.isNotBlank()) Store.openMessages.filter { it.body.contains(searchQ, true) || (it.mediaName ?: "").contains(searchQ, true) } else Store.openMessages
+
+    Column(Modifier.fillMaxSize().background(C.Bg).navigationBarsPadding().imePadding()) {
+        Row(Modifier.fillMaxWidth().background(C.Card).padding(horizontal = 6.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("←", fontSize = 22.sp, color = C.Text, modifier = Modifier.clip(CircleShape).clickable { Store.closeChat() }.padding(horizontal = 10.dp, vertical = 4.dp))
+            if (isGroup) Avatar(chat.title(myId), chat.iconPath, chat.id, 38.dp) else UserAvatar(other, chat.title(myId), other?.id ?: chat.id, 38.dp)
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(chat.title(myId), color = C.Text, fontWeight = FontWeight.Bold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (subtitle.isNotEmpty()) Text(subtitle, color = if (typing) C.Mint else C.Muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Text("🔍", fontSize = 17.sp, modifier = Modifier.clip(CircleShape).clickable { searchOpen = !searchOpen; if (!searchOpen) searchQ = "" }.padding(8.dp))
+            Box {
+                Text("⋮", fontSize = 22.sp, color = C.Text, modifier = Modifier.clip(CircleShape).clickable { menuOpen = true }.padding(horizontal = 10.dp, vertical = 4.dp))
+                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }, containerColor = C.Card) {
+                    MenuItem("Chat info", false) { menuOpen = false; Store.nav = Nav.ChatInfo(chatId) }
+                    MenuItem(if (chat.muted) "Unmute" else "Mute") {
+                        menuOpen = false
+                        val next = !chat.muted
+                        Store.patchSettings(chatId, obj("muted" to next)) { Store.updateChat(chatId) { it.copy(muted = next) } }
+                    }
+                    MenuItem(if (chat.pinned) "Unpin" else "Pin") {
+                        menuOpen = false
+                        val next = !chat.pinned
+                        Store.patchSettings(chatId, obj("pinned" to next)) { Store.updateChat(chatId) { it.copy(pinned = next) } }
+                    }
+                    MenuItem("Wallpaper") { menuOpen = false; wallpaperOpen = true }
+                    MenuItem("Disappearing messages") { menuOpen = false; disappearOpen = true }
+                    MenuItem(if (chat.locked) "Remove lock" else "Lock chat") {
+                        menuOpen = false
+                        if (chat.locked) removeLockOpen = true else lockOpen = true
+                    }
+                    MenuItem("Clear chat") { menuOpen = false; clearOpen = true }
+                    if (isGroup) MenuItem("Leave group") { menuOpen = false; leaveOpen = true }
+                    else {
+                        MenuItem("Block user") { menuOpen = false; blockConfirm = true }
+                        MenuItem("Report user") { menuOpen = false; reportOpen = true }
+                    }
+                }
+            }
+        }
+        if (searchOpen) {
+            PField(searchQ, { searchQ = it }, "Search in chat", Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp))
+        }
+        if (chat.disappearingSeconds > 0) {
+            Text("⏱ Disappearing messages: ${disappearingLabel(chat.disappearingSeconds)}", color = C.Gold, fontSize = 11.sp, modifier = Modifier.fillMaxWidth().background(C.Bg2).padding(horizontal = 14.dp, vertical = 4.dp))
+        }
+
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            WallpaperBg(chat.wallpaper) {
+                if (Store.loadingChat && msgs.isEmpty()) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("Loading messages...", color = C.Muted) }
+                } else if (msgs.isEmpty()) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Text(if (searchOpen && searchQ.isNotBlank()) "No matches" else "Say hi. Messages sync live between phones.", color = C.Muted, fontSize = 13.sp, modifier = Modifier.padding(24.dp))
+                    }
+                } else {
+                    LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 8.dp)) {
+                        itemsIndexed(msgs, key = { _, m -> m.id }) { idx, m ->
+                            val prev = if (idx > 0) msgs[idx - 1] else null
+                            if (prev == null || dayLabel(parseTs(prev.createdAt)) != dayLabel(parseTs(m.createdAt))) {
+                                Box(Modifier.fillMaxWidth().padding(vertical = 6.dp), contentAlignment = Alignment.Center) {
+                                    Text(dayLabel(parseTs(m.createdAt)), color = C.Muted, fontSize = 10.sp, modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(C.Card).padding(horizontal = 10.dp, vertical = 3.dp))
+                                }
+                            }
+                            MessageRow(m, chat, isGroup, m.replyTo?.let { byId[it] }, { selected = m }, { imgOpen = it }, { emoji -> Store.react(chatId, m, emoji) })
+                        }
+                    }
+                }
+            }
+        }
+
+        val rep = replying
+        if (rep != null) {
+            Row(Modifier.fillMaxWidth().background(C.Bg2).padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("↩", color = C.Gold, fontSize = 16.sp)
+                Spacer(Modifier.width(8.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("Replying to ${Store.users[rep.senderId]?.name() ?: if (rep.senderId == SB.uid) "yourself" else "message"}", color = C.Gold, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    Text(replyLabel(rep), color = C.Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                Text("✕", color = C.Muted, fontSize = 15.sp, modifier = Modifier.clip(CircleShape).clickable { replying = null }.padding(8.dp))
+            }
+        }
+
+        if (recording) {
+            Row(Modifier.fillMaxWidth().background(C.Card).padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("●", color = C.Danger, fontSize = 18.sp)
+                Spacer(Modifier.width(8.dp))
+                Text("Recording ${formatDur(recMs)}", color = C.Text, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                PButton("CANCEL", { stopRec(false) }, color = C.Card2, textColor = C.Muted)
+                Spacer(Modifier.width(8.dp))
+                PButton("SEND", { stopRec(true) })
+            }
+        } else {
+            Row(Modifier.fillMaxWidth().background(C.Card).padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.Bottom) {
+                Text("＋", fontSize = 24.sp, color = C.Mint, modifier = Modifier.clip(CircleShape).clickable { attachOpen = true }.padding(8.dp))
+                PField(input, { nv ->
+                    input = nv
+                    val now = System.currentTimeMillis()
+                    if (nv.isNotEmpty() && now - lastTyping > 2200) {
+                        lastTyping = now
+                        Store.realtime.sendTyping(chatId)
+                    }
+                }, "Message", Modifier.weight(1f), singleLine = false)
+                Spacer(Modifier.width(6.dp))
+                if (input.isBlank()) {
+                    Box(
+                        Modifier.size(44.dp).clip(CircleShape).background(C.Card2).clickable {
+                            val ok = ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+                            if (ok) startRec() else micPerm.launch(Manifest.permission.RECORD_AUDIO)
+                        },
+                        contentAlignment = Alignment.Center
+                    ) { Text("🎙", fontSize = 19.sp) }
+                } else {
+                    Box(Modifier.size(44.dp).clip(CircleShape).background(C.Emerald).clickable { sendText() }, contentAlignment = Alignment.Center) {
+                        Text("➤", color = C.Ink, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+    }
+
+    val sel = selected
+    if (sel != null) {
+        BottomSheet(onDismiss = { selected = null }) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                for (e in listOf("👍", "❤️", "😂", "😮", "😢", "🔥", "🙏", "💯")) {
+                    Text(e, fontSize = 24.sp, modifier = Modifier.clip(CircleShape).clickable { Store.react(chatId, sel, e); selected = null }.padding(5.dp))
+                }
+            }
+            Spacer(Modifier.height(4.dp))
+            MenuRow("Reply", "↩") { replying = sel; selected = null }
+            if (sel.kind == "text" && !sel.deletedForAll) {
+                MenuRow("Copy text", "📋") {
+                    val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    cm.setPrimaryClip(ClipData.newPlainText("message", sel.body))
+                    toast(ctx, "Copied")
+                    selected = null
+                }
+            }
+            MenuRow("Forward", "➡") { forwardFor = sel; selected = null }
+            MenuRow(if (sel.starred) "Remove star" else "Star", "★") { Store.star(chatId, sel); selected = null }
+            if (sel.senderId == SB.uid && sel.kind == "text" && !sel.deletedForAll) {
+                MenuRow("Edit", "✏") { editFor = sel; selected = null }
+            }
+            MenuRow("Delete", "🗑", color = C.Danger) { deleteFor = sel; selected = null }
+        }
+    }
+
+    if (attachOpen) {
+        BottomSheet(title = "ATTACH", onDismiss = { attachOpen = false }) {
+            MenuRow("Photo", "🖼") { attachOpen = false; Store.pickingFile = true; pickImage.launch("image/*") }
+            MenuRow("File / document", "📄") { attachOpen = false; Store.pickingFile = true; pickFile.launch("*/*") }
+            MenuRow("Sticker", "⭐") { attachOpen = false; stickerOpen = true }
+            MenuRow("GIF", "🎞") { attachOpen = false; gifOpen = true }
+        }
+    }
+
+    if (stickerOpen) {
+        val stickers = listOf("😂", "❤️", "🔥", "👍", "😎", "🥳", "😭", "🤯", "😍", "🤔", "🙏", "💯", "✨", "🎉", "😅", "😴", "🤝", "👀", "💀", "🤩", "😇", "😡", "🥶", "🫡", "🧠", "⚡", "🌟", "🎮", "⚽", "🎵", "🍕", "☕", "🌙", "☀", "💎", "🚀")
+        BottomSheet(title = "STICKERS", onDismiss = { stickerOpen = false }) {
+            Column {
+                stickers.chunked(6).forEach { row ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                        for (s in row) {
+                            Text(s, fontSize = 30.sp, modifier = Modifier.clip(CircleShape).clickable {
+                                stickerOpen = false
+                                Store.send(chatId, "sticker", s, replyTo = replying?.id)
+                                replying = null
+                            }.padding(6.dp))
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (gifOpen) {
+        LaunchedEffect(gifQ) {
+            if (gifQ.isNotBlank()) {
+                delay(450)
+                try {
+                    val body = withContext(Dispatchers.IO) {
+                        val url = "https://g.tenor.com/v1/search?q=" + URLEncoder.encode(gifQ, "UTF-8") + "&key=LIVDSRZULELA&limit=18&media_filter=tinygif"
+                        SB.http.newCall(Request.Builder().url(url).build()).execute().use { r -> r.body?.string() ?: "" }
+                    }
+                    val list = mutableListOf<String>()
+                    val results = jo(body)?.optJSONArray("results")
+                    if (results != null) {
+                        for (i in 0 until results.length()) {
+                            val m = results.optJSONObject(i)?.optJSONArray("media")?.optJSONObject(0)
+                            val u = m?.optJSONObject("tinygif")?.s("url") ?: m?.optJSONObject("gif")?.s("url")
+                            if (!u.isNullOrBlank()) list.add(u)
+                        }
+                    }
+                    gifs = list
+                } catch (_: Exception) {
+                    gifs = emptyList()
+                }
+            }
+        }
+        BottomSheet(title = "GIFS", onDismiss = { gifOpen = false }) {
+            Column {
+                PField(gifQ, { gifQ = it }, "Search GIFs", Modifier.fillMaxWidth())
+                Spacer(Modifier.height(8.dp))
+                Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
+                    gifs.chunked(2).forEach { row ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            for (u in row) {
+                                AsyncImage(model = u, contentDescription = "GIF", contentScale = ContentScale.Crop, modifier = Modifier.weight(1f).height(110.dp).clip(RoundedCornerShape(10.dp)).clickable {
+                                    gifOpen = false
+                                    Store.send(chatId, "gif", u, replyTo = replying?.id)
+                                    replying = null
+                                })
+                            }
+                            if (row.size == 1) Spacer(Modifier.weight(1f))
+                        }
+                        Spacer(Modifier.height(6.dp))
+                    }
+                    if (gifs.isEmpty()) Text(if (gifQ.isBlank()) "Type to search GIFs" else "No GIFs found", color = C.Muted, fontSize = 12.sp)
+                }
+            }
+        }
+    }
+
+    if (wallpaperOpen) {
+        BottomSheet(title = "WALLPAPER", onDismiss = { wallpaperOpen = false }) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (w in WALLPAPERS) {
+                    val on = chat.wallpaper == w
+                    Box(
+                        Modifier.weight(1f).height(54.dp).clip(RoundedCornerShape(12.dp)).background(if (on) C.Emerald else C.Card2).clickable {
+                            Store.patchSettings(chatId, obj("wallpaper" to w)) { Store.updateChat(chatId) { it.copy(wallpaper = w) } }
+                            wallpaperOpen = false
+                        },
+                        contentAlignment = Alignment.Center
+                    ) { Text(w, color = if (on) C.Ink else C.Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                }
+            }
+        }
+    }
+
+    if (disappearOpen) {
+        BottomSheet(title = "DISAPPEARING MESSAGES", onDismiss = { disappearOpen = false }) {
+            for ((sec, label) in listOf(0 to "Off", 300 to "5 minutes", 3600 to "1 hour", 86400 to "24 hours", 604800 to "7 days")) {
+                MenuRow(label + (if (chat.disappearingSeconds == sec) "  ✓" else ""), "⏱", color = if (chat.disappearingSeconds == sec) C.Emerald else C.Text) {
+                    Store.patchChat(chatId, obj("disappearing_seconds" to sec)) { Store.refreshChatsSoon() }
+                    disappearOpen = false
+                }
+            }
+        }
+    }
+
+    if (forwardFor != null) {
+        ForwardDialog(forwardFor) { forwardFor = null }
+    }
+
+    val ed = editFor
+    if (ed != null) {
+        var editText by remember(ed.id) { mutableStateOf(ed.body) }
+        AlertDialog(
+            onDismissRequest = { editFor = null },
+            containerColor = C.Card,
+            title = { Text("Edit message", color = C.Text, fontWeight = FontWeight.Bold) },
+            text = { PField(editText, { editText = it }, "Message", Modifier.fillMaxWidth(), singleLine = false) },
+            confirmButton = { TextButton(onClick = { if (editText.isNotBlank()) { Store.editMessage(chatId, ed.id, editText.trim()); editFor = null } }) { Text("SAVE", color = C.Emerald, fontWeight = FontWeight.Bold) } },
+            dismissButton = { TextButton(onClick = { editFor = null }) { Text("CANCEL", color = C.Muted) } }
+        )
+    }
+
+    val del = deleteFor
+    if (del != null) {
+        val mine = del.senderId == SB.uid
+        AlertDialog(
+            onDismissRequest = { deleteFor = null },
+            containerColor = C.Card,
+            title = { Text("Delete message?", color = C.Text, fontWeight = FontWeight.Bold) },
+            text = { Text(if (mine) "Delete it for everyone, or just hide it for you?" else "Hide this message for you?", color = C.Muted) },
+            confirmButton = {
+                Column {
+                    if (mine) TextButton(onClick = { Store.deleteMessage(chatId, del, true); deleteFor = null }) { Text("DELETE FOR EVERYONE", color = C.Danger, fontWeight = FontWeight.Bold) }
+                    TextButton(onClick = { Store.deleteMessage(chatId, del, false); deleteFor = null }) { Text("DELETE FOR ME", color = C.Danger, fontWeight = FontWeight.Bold) }
+                }
+            },
+            dismissButton = { TextButton(onClick = { deleteFor = null }) { Text("CANCEL", color = C.Muted) } }
+        )
+    }
+
+    if (clearOpen) {
+        ConfirmDialog("Clear chat?", "Messages will be hidden from your side only.", "CLEAR", onConfirm = {
+            Store.patchSettings(chatId, obj("cleared_before" to nowIso()))
+            Store.openMessages.clear()
+        }, onDismiss = { clearOpen = false })
+    }
+    if (leaveOpen) {
+        ConfirmDialog("Leave group?", "You will stop receiving messages from this group.", "LEAVE", onConfirm = {
+            val uid = SB.uid ?: return@ConfirmDialog
+            Store.scope.launch {
+                try {
+                    withContext(Dispatchers.IO) { SB.removeMember(chatId, uid) }
+                } catch (_: Exception) {
+                }
+                Store.closeChat()
+            }
+        }, onDismiss = { leaveOpen = false })
+    }
+    if (lockOpen) {
+        SetPinDialog("Lock chat", "Choose a 4-6 digit PIN. The chat moves into the Locked section.", onDismiss = { lockOpen = false }, onOk = { pin ->
+            val h = pinHash(pin)
+            Store.patchSettings(chatId, obj("locked" to true, "lock_pin" to h)) { Store.updateChat(chatId) { it.copy(locked = true, pinHash = h) } }
+            true
+        })
+    }
+    if (removeLockOpen) {
+        PinDialog("Remove chat lock", "Enter the chat PIN to unlock it.", "REMOVE", onDismiss = { removeLockOpen = false }, onOk = { pin ->
+            if (Store.chatPinOk(chat, pin)) {
+                Store.patchSettings(chatId, obj("locked" to false, "lock_pin" to null)) { Store.updateChat(chatId) { it.copy(locked = false, pinHash = null) } }
+                Store.unlocked[chatId] = true
+                true
+            } else false
+        })
+    }
+    if (blockConfirm) {
+        val uid = other?.id
+        ConfirmDialog("Block this user?", "They will not be able to message you and you will not see their status.", "BLOCK", onConfirm = {
+            if (uid != null) {
+                Store.scope.launch {
+                    try {
+                        withContext(Dispatchers.IO) { SB.block(uid) }
+                        toast(ctx, "Blocked")
+                    } catch (e: Exception) {
+                        toast(ctx, e.message ?: "Could not block")
+                    }
+                }
+            }
+        }, onDismiss = { blockConfirm = false })
+    }
+    if (reportOpen) {
+        val uid = other?.id
+        ReportDialog(onDismiss = { reportOpen = false }, onSubmit = { reason ->
+            reportOpen = false
+            if (uid != null) {
+                Store.scope.launch {
+                    try {
+                        withContext(Dispatchers.IO) { SB.report(uid, reason) }
+                        toast(ctx, "Reported")
+                    } catch (e: Exception) {
+                        toast(ctx, e.message ?: "Could not report")
+                    }
+                }
+            }
+        })
+    }
+    val io = imgOpen
+    if (io != null) {
+        Dialog(onDismissRequest = { imgOpen = null }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+            Box(Modifier.fillMaxSize().background(Color.Black).clickable { imgOpen = null }, contentAlignment = Alignment.Center) {
+                AsyncImage(model = SB.mediaUrl(io), contentDescription = "Photo", contentScale = ContentScale.Fit, modifier = Modifier.fillMaxWidth())
+            }
+        }
+    }
+}
+
+@Composable
+private fun MenuItem(label: String, selected: Boolean = false, onClick: () -> Unit) {
+    DropdownMenuItem(
+        text = { Text(label, color = if (selected) C.Emerald else C.Text, fontSize = 14.sp) },
+        onClick = onClick
+    )
+}
+
+@Composable
+private fun ForwardDialog(msg: Message?, onDismiss: () -> Unit) {
+    if (msg == null) return
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = C.Card,
+        title = { Text("Forward to", color = C.Text, fontWeight = FontWeight.Bold) },
+        text = {
+            Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState())) {
+                for (c in Store.chats) {
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable {
+                            Store.forward(msg.id, c.id)
+                            onDismiss()
+                        }.padding(vertical = 8.dp, horizontal = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (c.kind == "group") Avatar(c.title(SB.uid), c.iconPath, c.id, 36.dp) else UserAvatar(c.other(SB.uid), c.title(SB.uid), c.id, 36.dp)
+                        Spacer(Modifier.width(10.dp))
+                        Text(c.title(SB.uid), color = C.Text, fontSize = 14.sp)
+                    }
+                }
+                if (Store.chats.isEmpty()) Text("No chats to forward to", color = C.Muted, fontSize = 13.sp)
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("CLOSE", color = C.Muted) } }
+    )
+}
+
+@Composable
+private fun ReportDialog(onDismiss: () -> Unit, onSubmit: (String) -> Unit) {
+    var reason by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = C.Card,
+        title = { Text("Report user", color = C.Text, fontWeight = FontWeight.Bold) },
+        text = { PField(reason, { reason = it }, "What happened?", Modifier.fillMaxWidth(), singleLine = false) },
+        confirmButton = { TextButton(onClick = { onSubmit(reason.ifBlank { "Reported from chat" }) }) { Text("REPORT", color = C.Danger, fontWeight = FontWeight.Bold) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("CANCEL", color = C.Muted) } }
+    )
+}
