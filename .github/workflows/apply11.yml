@@ -2,10 +2,6 @@ name: Apply 1.1
 
 on:
   workflow_dispatch:
-    inputs:
-      url:
-        description: tar url
-        required: true
 
 permissions:
   contents: write
@@ -20,7 +16,7 @@ jobs:
       - name: Apply the 1.1 tree
         run: |
           set -e
-          curl -fsSL "${{ inputs.url }}" -o /tmp/up.tar.gz
+          curl -fsSL -L "https://github.com/amkderb/pulse/releases/download/latest/pulse11-upload.tar.gz" -o /tmp/up.tar.gz
           ls -la /tmp/up.tar.gz
           tar -xzf /tmp/up.tar.gz -C .
           git rm -f .github/api-test.yml .github/api-test.sh .github/realtime-test.py || true
