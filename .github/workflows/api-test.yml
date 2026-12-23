@@ -1,0 +1,13 @@
+name: API cross-account test
+
+on:
+  workflow_dispatch:
+
+jobs:
+  api-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install websocket-client
+      - run: bash .github/api-test.sh
