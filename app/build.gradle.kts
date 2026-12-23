@@ -15,7 +15,8 @@ android {
         targetSdk = 35
         versionCode = 1
         versionName = "1.0"
-        buildConfigField("String", "GIT_SHA", "\"\${System.getenv(\"GITHUB_SHA\") ?: \"local\"}\"")
+        val sha = System.getenv("GITHUB_SHA") ?: "local"
+        buildConfigField("String", "GIT_SHA", "\"" + sha + "\"")
         if (includeX86) {
             ndk { abiFilters += listOf("x86_64") }
         }

@@ -245,7 +245,7 @@ fun ChatScreen(chatId: String) {
                 }
                 val rid = replying?.id
                 replying = null
-                Store.sendMedia(chatId, if (asImage) "image" else "file", triple.first, triple.second, triple.second, replyTo = rid) { err ->
+                Store.sendMedia(chatId, if (asImage) "image" else "file", triple.first, triple.third, triple.second, replyTo = rid) { err ->
                     if (err != null) toast(ctx, err ?: "Not sent")
                 }
             } catch (e: Exception) {
@@ -289,7 +289,7 @@ fun ChatScreen(chatId: String) {
             Box {
                 Text("⋮", fontSize = 22.sp, color = C.Text, modifier = Modifier.clip(CircleShape).clickable { menuOpen = true }.padding(horizontal = 10.dp, vertical = 4.dp))
                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }, containerColor = C.Card) {
-                    MenuItem("Chat info", false) { menuOpen = false; Store.nav = Nav.ChatInfo(chatId) }
+                    MenuItem("Chat info") { menuOpen = false; Store.nav = Nav.ChatInfo(chatId) }
                     MenuItem(if (chat.muted) "Unmute" else "Mute") {
                         menuOpen = false
                         val next = !chat.muted
@@ -571,13 +571,15 @@ fun ChatScreen(chatId: String) {
     }
     if (leaveOpen) {
         ConfirmDialog("Leave group?", "You will stop receiving messages from this group.", "LEAVE", onConfirm = {
-            val uid = SB.uid ?: return@ConfirmDialog
-            Store.scope.launch {
-                try {
-                    withContext(Dispatchers.IO) { SB.removeMember(chatId, uid) }
-                } catch (_: Exception) {
+            val uid = SB.uid
+            if (uid != null) {
+                Store.scope.launch {
+                    try {
+                        withContext(Dispatchers.IO) { SB.removeMember(chatId, uid) }
+                    } catch (_: Exception) {
+                    }
+                    Store.closeChat()
                 }
-                Store.closeChat()
             }
         }, onDismiss = { leaveOpen = false })
     }
@@ -639,9 +641,9 @@ fun ChatScreen(chatId: String) {
 }
 
 @Composable
-private fun MenuItem(label: String, selected: Boolean = false, onClick: () -> Unit) {
+private fun MenuItem(label: String, onClick: () -> Unit) {
     DropdownMenuItem(
-        text = { Text(label, color = if (selected) C.Emerald else C.Text, fontSize = 14.sp) },
+        text = { Text(label, color = C.Text, fontSize = 14.sp) },
         onClick = onClick
     )
 }
