@@ -69,8 +69,7 @@ BID=$(curl -s -X POST "$URL/rest/v1/pulse_messages" "${H_B[@]}" -H "Prefer: retu
 UN=$(curl -s -X POST "$URL/rest/v1/rpc/pulse_unread" "${H_A[@]}" -d "{\"p_chats\":[\"$CHAT\"]}" | getjson 0.unread)
 [ "$UN" = "1" ] && pass "A unread count = 1" || failed "unread ($UN)"
 
-export SUPA_URL="$URL" SUPA_ANON="$ANON" TA TB CHAT "$UB"
-python3 .github/realtime-test.py > rt.txt 2>&1; RTRC=$?
+SUPA_URL="$URL" SUPA_ANON="$ANON" TA="$TA" TB="$TB" CHAT="$CHAT" UB="$UB" IB="$IB" python3 .github/realtime-test.py > rt.txt 2>&1; RTRC=$?
 cat rt.txt | tee -a $OUT
 [ $RTRC -eq 0 ] && pass "realtime delivers B message to A live" || failed "realtime test"
 
