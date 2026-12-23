@@ -453,8 +453,8 @@ tap_text "Lock chat" exact || true
 sleep 2
 dump_ui 11-setpin
 check "set pin dialog" "SET PIN" "$OUT/11-setpin.xml"
-tap_text "PIN" exact || true; sleep 1; adb shell input text "1234" || true; sleep 1; kb_off
-tap_text "SET PIN" exact || true
+tap_text "PIN" exact || true; sleep 1; adb shell input text "1234" || true; sleep 1; kb_off; sleep 2
+tap_reveal "SET PIN" 2 || true
 sleep 2
 tap_text "←" exact || true
 sleep 2
@@ -469,8 +469,8 @@ sleep 2
 shot 13-unlock-dialog 1
 dump_ui 13-unlock-dialog
 check "unlock dialog" "Unlock chat" "$OUT/13-unlock-dialog.xml"
-tap_text "PIN" exact || true; sleep 1; adb shell input text "1234" || true; sleep 1; kb_off
-tap_text "UNLOCK" exact || true
+tap_text "PIN" exact || true; sleep 1; adb shell input text "1234" || true; sleep 1; kb_off; sleep 2
+tap_reveal "UNLOCK" 2 || true
 sleep 3
 dump_ui 14-unlocked-list
 check "locked chat unlocked in list" "Pulse B" "$OUT/14-unlocked-list.xml"

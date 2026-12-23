@@ -368,7 +368,7 @@ private fun ChatsTab() {
 @Composable
 fun BroadcastDialog(onDismiss: () -> Unit) {
     val myId = SB.uid
-    val targets = Store.chats.filter { it.kind == "dm" && !it.locked && it.other(myId) != null }
+    val targets = Store.chats.filter { it.kind != "group" && !it.locked && it.other(myId) != null }
     val picked = remember { mutableStateListOf<String>() }
     var text by remember { mutableStateOf("") }
     AlertDialog(
