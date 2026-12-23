@@ -7,6 +7,8 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -30,6 +32,8 @@ sealed class Nav {
     object Blocked : Nav()
 }
 
+data class ScheduledMsg(val id: String, val chatId: String, val body: String, val at: Long, val replyTo: String? = null)
+
 object Store {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val main = Handler(Looper.getMainLooper())
@@ -46,6 +50,10 @@ object Store {
     val online = mutableStateMapOf<String, Boolean>()
     val typing = mutableStateMapOf<String, TypingInfo>()
     val drafts = mutableStateMapOf<String, String>()
+    val scheduled = mutableStateListOf<ScheduledMsg>()
+    var openUnread by mutableStateOf(0)
+    var textSize by mutableStateOf("default")
+    val msgFontSize: TextUnit get() = when (textSize) { "small" -> 13.sp; "large" -> 18.sp; else -> 15.sp }
     val manualUnread = mutableSetOf<String>()
     var openChatId by mutableStateOf<String?>(null)
     val openMessages = mutableStateListOf<Message>()
@@ -74,6 +82,8 @@ object Store {
 
     fun boot() {
         if (!SB.loggedIn) return
+        textSize = prefs.getString("text_size", "default") ?: "default"
+        loadScheduled()
         if (started) return
         started = true
         realtime.start()
@@ -109,6 +119,7 @@ object Store {
                     refreshAll()
                     openChatId?.let { loadOpen(it, true) }
                     ensureBackgroundTick()
+                    checkScheduled()
                 } catch (_: Exception) {
                 }
             }
@@ -137,6 +148,8 @@ object Store {
         drafts.clear()
         manualUnread.clear()
         unlocked.clear()
+        scheduled.clear()
+        openUnread = 0
         openChatId = null
         me = null
         locked = false
@@ -229,6 +242,7 @@ object Store {
     }
 
     fun openChat(id: String) {
+        openUnread = chats.firstOrNull { it.id == id }?.unread ?: 0
         openChatId = id
         nav = Nav.Chat(id)
         openMessages.clear()
@@ -255,6 +269,7 @@ object Store {
     }
 
     fun closeChat() {
+        openUnread = 0
         openChatId = null
         nav = Nav.Home
         refreshChatsSoon()
@@ -297,6 +312,7 @@ object Store {
                     SB.sendMessage(chatId, kind, body, mediaPath, mime, fileName, size, durMs, waveform, replyTo, forwarded, UUID.randomUUID().toString())
                 }
                 if (openChatId == chatId && openMessages.none { it.id == m.id }) openMessages.add(m)
+                if (openChatId == chatId) openUnread = 0
                 refreshChatsSoon()
                 onDone(null)
             } catch (e: Exception) {
@@ -516,6 +532,57 @@ object Store {
                 onDone(e.message ?: "Could not join group")
             }
         }
+    }
+
+    private fun loadScheduled() {
+        try {
+            val arr = ja(prefs.getString("scheduled_msgs", "[]"))
+            val list = ArrayList<ScheduledMsg>()
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val id = o.s("id"); val chatId = o.s("chat_id"); val body = o.s("body"); val at = o.optLong("at", 0L)
+                if (id.isNotBlank() && chatId.isNotBlank() && body.isNotBlank() && at > 0L) list.add(ScheduledMsg(id, chatId, body, at, o.sn("reply_to")))
+            }
+            scheduled.clear()
+            scheduled.addAll(list)
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun persistScheduled() {
+        try {
+            val arr = JSONArray()
+            for (s in scheduled) arr.put(obj("id" to s.id, "chat_id" to s.chatId, "body" to s.body, "at" to s.at, "reply_to" to s.replyTo))
+            prefs.edit().putString("scheduled_msgs", arr.toString()).apply()
+        } catch (_: Exception) {
+        }
+    }
+
+    fun scheduleMessage(chatId: String, body: String, at: Long, replyTo: String? = null) {
+        scheduled.add(ScheduledMsg(UUID.randomUUID().toString(), chatId, body, at, replyTo))
+        persistScheduled()
+    }
+
+    fun cancelScheduled(id: String) {
+        scheduled.removeAll { it.id == id }
+        persistScheduled()
+    }
+
+    fun setTextSize(v: String) {
+        textSize = v
+        prefs.edit().putString("text_size", v).apply()
+    }
+
+    private fun checkScheduled() {
+        if (scheduled.isEmpty()) return
+        val now = System.currentTimeMillis()
+        val due = scheduled.filter { it.at <= now }
+        if (due.isEmpty()) return
+        for (s in due) {
+            scheduled.removeAll { it.id == s.id }
+            send(s.chatId, "text", s.body, replyTo = s.replyTo) { err -> if (err != null) toast(SB.appCtx, "Scheduled message not sent: " + err) }
+        }
+        persistScheduled()
     }
 
     fun exportChat(chatId: String, onDone: (String?, String?) -> Unit = { _, _ -> }) {
@@ -854,6 +921,7 @@ object Store {
     }
 
     fun onAppResume() {
+        checkScheduled()
         if (loggedIn && appLockOn) locked = true
     }
 

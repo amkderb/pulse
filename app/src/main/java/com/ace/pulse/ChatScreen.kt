@@ -116,6 +116,7 @@ fun ChatScreen(chatId: String) {
     var leaveOpen by remember { mutableStateOf(false) }
     var searchOpen by remember { mutableStateOf(false) }
     var pollOpen by remember { mutableStateOf(false) }
+    var laterOpen by remember { mutableStateOf(false) }
     var stickerPack by remember { mutableStateOf(0) }
     var infoFor by remember { mutableStateOf<Message?>(null) }
     var searchQ by remember { mutableStateOf("") }
@@ -373,9 +374,15 @@ fun ChatScreen(chatId: String) {
                         Text(if (searchOpen && searchQ.isNotBlank()) "No matches" else "Say hi. Messages sync live between phones.", color = C.Muted, fontSize = 13.sp, modifier = Modifier.padding(24.dp))
                     }
                 } else {
+                    val unreadStart = if (!(searchOpen && searchQ.isNotBlank()) && Store.openUnread > 0) (Store.openMessages.size - Store.openUnread).coerceAtLeast(0) else -1
                     LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 8.dp)) {
                         itemsIndexed(msgs, key = { _, m -> m.id }) { idx, m ->
                             val prev = if (idx > 0) msgs[idx - 1] else null
+                            if (idx == unreadStart) {
+                                Box(Modifier.fillMaxWidth().padding(vertical = 6.dp), contentAlignment = Alignment.Center) {
+                                    Text("UNREAD MESSAGES", color = C.Ink, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(C.Emerald).padding(horizontal = 10.dp, vertical = 3.dp))
+                                }
+                            }
                             if (prev == null || dayLabel(parseTs(prev.createdAt)) != dayLabel(parseTs(m.createdAt))) {
                                 Box(Modifier.fillMaxWidth().padding(vertical = 6.dp), contentAlignment = Alignment.Center) {
                                     Text(dayLabel(parseTs(m.createdAt)), color = C.Muted, fontSize = 10.sp, modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(C.Card).padding(horizontal = 10.dp, vertical = 3.dp))
@@ -393,6 +400,20 @@ fun ChatScreen(chatId: String) {
                     },
                     contentAlignment = Alignment.Center
                 ) { Text("↓", color = C.Text, fontSize = 18.sp, fontWeight = FontWeight.Bold) }
+            }
+        }
+
+        val mySched = Store.scheduled.filter { it.chatId == chatId }
+        if (mySched.isNotEmpty()) {
+            Column(Modifier.fillMaxWidth().background(C.Bg2)) {
+                for (s in mySched) {
+                    Row(Modifier.fillMaxWidth().clickable { Store.cancelScheduled(s.id); toast(ctx, "Scheduled message cancelled") }.padding(horizontal = 12.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("🕒", fontSize = 13.sp)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Scheduled for " + clock(s.at) + " · " + s.body.replace("\n", " "), color = C.Gold, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                        Text("✕", color = C.Muted, fontSize = 13.sp, modifier = Modifier.padding(start = 8.dp))
+                    }
+                }
             }
         }
 
@@ -520,7 +541,52 @@ fun ChatScreen(chatId: String) {
             MenuRow("Sticker", "⭐") { attachOpen = false; stickerOpen = true }
             MenuRow("GIF", "🎞") { attachOpen = false; gifOpen = true }
             MenuRow("Poll", "📊") { attachOpen = false; pollOpen = true }
+            MenuRow("Send later", "🕒") { attachOpen = false; laterOpen = true }
         }
+    }
+
+    if (laterOpen) {
+        val presets = listOf(
+            "In 1 minute" to (System.currentTimeMillis() + 60_000L),
+            "In 10 minutes" to (System.currentTimeMillis() + 600_000L),
+            "In 1 hour" to (System.currentTimeMillis() + 3_600_000L),
+            "Tomorrow 9:00" to run {
+                val cal = java.util.Calendar.getInstance()
+                cal.add(java.util.Calendar.DAY_OF_YEAR, 1)
+                cal.set(java.util.Calendar.HOUR_OF_DAY, 9)
+                cal.set(java.util.Calendar.MINUTE, 0)
+                cal.set(java.util.Calendar.SECOND, 0)
+                cal.set(java.util.Calendar.MILLISECOND, 0)
+                cal.timeInMillis
+            }
+        )
+        AlertDialog(
+            onDismissRequest = { laterOpen = false },
+            containerColor = C.Card,
+            title = { Text("Send later", color = C.Text, fontWeight = FontWeight.Bold) },
+            text = {
+                Column {
+                    PField(input, { nv -> input = nv; Store.drafts[chatId] = nv }, "Message", Modifier.fillMaxWidth(), singleLine = false)
+                    Spacer(Modifier.height(8.dp))
+                    for ((label, at) in presets) {
+                        MenuRow(label, "🕒") {
+                            val text = input.trim()
+                            if (text.isEmpty()) {
+                                toast(ctx, "Type a message first")
+                            } else {
+                                Store.scheduleMessage(chatId, text, at, replying?.id)
+                                input = ""
+                                Store.drafts[chatId] = ""
+                                replying = null
+                                laterOpen = false
+                                toast(ctx, "Scheduled for " + clock(at))
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { laterOpen = false }) { Text("CLOSE", color = C.Muted) } }
+        )
     }
 
     if (pollOpen) {

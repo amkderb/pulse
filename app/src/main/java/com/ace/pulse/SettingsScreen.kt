@@ -158,6 +158,10 @@ fun SettingsScreen() {
             PButton("STARRED MESSAGES", { Store.nav = Nav.Starred }, Modifier.fillMaxWidth(), color = C.Card2, textColor = C.Text)
             Spacer(Modifier.height(8.dp))
             PButton("BLOCKED USERS", { Store.nav = Nav.Blocked }, Modifier.fillMaxWidth(), color = C.Card2, textColor = C.Text)
+            Spacer(Modifier.height(12.dp))
+            Text("Text size", color = C.Text, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+            Spacer(Modifier.height(6.dp))
+            ChoiceChips(listOf("small" to "SMALL", "default" to "DEFAULT", "large" to "LARGE"), Store.textSize) { v -> Store.setTextSize(v) }
         }
         SectionTitle("DANGER ZONE")
         CardBox {

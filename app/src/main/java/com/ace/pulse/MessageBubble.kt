@@ -195,8 +195,8 @@ fun MessageRow(msg: Message, chat: Chat, isGroup: Boolean, replyMsg: Message?, o
                     "poll" -> PollBlock(msg, mine)
                     else -> if (msg.deletedForAll) DeletedText()
                     else if (isEmojiOnly(msg.body)) Text(msg.body, fontSize = 40.sp, modifier = Modifier.padding(vertical = 2.dp))
-                    else if (msg.body.any { it == '@' || it == '*' || it == '_' || it == '~' || it == '`' }) Text(highlightMentions(msg.body), color = C.Text, fontSize = 15.sp)
-                    else Text(msg.body, color = C.Text, fontSize = 15.sp)
+                    else if (msg.body.any { it == '@' || it == '*' || it == '_' || it == '~' || it == '`' }) Text(highlightMentions(msg.body), color = C.Text, fontSize = Store.msgFontSize)
+                    else Text(msg.body, color = C.Text, fontSize = Store.msgFontSize)
                 }
                 Row(Modifier.align(Alignment.End).padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (msg.starred) Text("★ ", color = if (mine && msg.kind != "sticker") C.Ink else C.Gold, fontSize = 10.sp)
@@ -413,7 +413,7 @@ fun PollBlock(msg: Message, mine: Boolean) {
     Column(Modifier.width(236.dp)) {
         Text("POLL", color = subCol, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
         Spacer(Modifier.height(3.dp))
-        Text(poll?.question?.ifBlank { msg.body } ?: msg.body, color = textCol, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+        Text(poll?.question?.ifBlank { msg.body } ?: msg.body, color = textCol, fontSize = Store.msgFontSize, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(6.dp))
         for ((idx, opt) in opts.withIndex()) {
             val count = votes.count { it.optionIdx == idx }

@@ -335,6 +335,7 @@ tap_text "＋" exact || true
 sleep 2
 dump_ui 09b-attach
 check "attach sheet poll" "Poll" "$OUT/09b-attach.xml"
+check "attach sheet send later" "Send later" "$OUT/09b-attach.xml"
 tap_text "Poll" exact || true
 sleep 2
 dump_ui 09c-poll-dialog
@@ -368,6 +369,33 @@ check "sticker pack sport" "SPORT" "$OUT/09i-stickers.xml"
 check "sticker pack food" "FOOD" "$OUT/09i-stickers.xml"
 adb shell input keyevent 4 || true
 sleep 2
+
+# ---- 5b3. send later (1.5) ----
+tap_text "Message" exact || true
+sleep 1; adb shell input text "latermsg" || true; sleep 1; kb_off
+tap_text "＋" exact || true
+sleep 2
+dump_ui 09s-later-menu
+tap_text "Send later" exact || true
+sleep 2
+dump_ui 09s-later-dialog
+check "send later dialog" "In 1 minute" "$OUT/09s-later-dialog.xml"
+check "send later presets" "Tomorrow 9:00" "$OUT/09s-later-dialog.xml"
+tap_text "In 1 minute" exact || true
+sleep 3
+shot 09s-later-scheduled 1
+dump_ui 09s-later-scheduled
+check "scheduled banner" "Scheduled for" "$OUT/09s-later-scheduled.xml"
+SL="NO"
+if [ -n "$BChat" ]; then
+  for _i in $(seq 1 30); do
+    sleep 4
+    R=$(curl -s "$URL/rest/v1/pulse_messages?chat_id=eq.$BChat&select=body&order=created_at.desc&limit=10" -H "apikey: $ANON" -H "Authorization: Bearer $TB")
+    if echo "$R" | grep -qF "latermsg"; then SL="YES"; break; fi
+  done
+fi
+if [ "$SL" = "YES" ]; then echo "scheduled message sent later: YES" >> "$OUT/checks.txt"; else echo "scheduled message sent later: NO" >> "$OUT/checks.txt"; fi
+shot 09s-later-sent 1
 
 # ---- 5c. pin message + star it ----
 long_press_text "Hey B from Ace" || true
@@ -532,6 +560,22 @@ sleep 3
 dump_ui 22e-markallread
 if grep -q 'text="1"' "$OUT/22e-markallread.xml" 2>/dev/null; then echo "mark all read clears badge: NO" >> "$OUT/checks.txt"; else echo "mark all read clears badge: YES" >> "$OUT/checks.txt"; fi
 
+# ---- 8c. unread divider in chat (1.5) ----
+if [ -n "$BChat" ]; then
+  curl -s -X POST "$URL/rest/v1/pulse_messages" -H "apikey: $ANON" -H "Authorization: Bearer $TB" -H "Content-Type: application/json" -d "{\"chat_id\":\"$BChat\",\"sender_id\":\"$IB\",\"kind\":\"text\",\"body\":\"fresh unread line\"}" > /dev/null
+  sleep 13
+  tap_text "Pulse B" exact || true
+  sleep 4
+  shot 22f-unread-divider 1
+  dump_ui 22f-unread-divider
+  check "unread divider shown" "UNREAD MESSAGES" "$OUT/22f-unread-divider.xml"
+  check "unread message visible" "fresh unread line" "$OUT/22f-unread-divider.xml"
+  tap_text "←" exact || true
+  sleep 2
+else
+  echo "unread divider shown: NO (no chat)" >> "$OUT/checks.txt"
+fi
+
 # ---- 9. settings extras: starred, blocked, version ----
 tap_text "SETTINGS" exact || true
 sleep 2
@@ -539,6 +583,8 @@ scroll_down; scroll_down; sleep 1
 dump_ui 23-settings-chats
 check "settings starred row" "STARRED MESSAGES" "$OUT/23-settings-chats.xml"
 check "settings blocked row" "BLOCKED USERS" "$OUT/23-settings-chats.xml"
+check "settings text size row" "Text size" "$OUT/23-settings-chats.xml"
+check "settings text size chips" "LARGE" "$OUT/23-settings-chats.xml"
 check "settings delete account row" "DELETE ACCOUNT" "$OUT/23-settings-chats.xml"
 tap_text "STARRED MESSAGES" exact || true
 sleep 4
@@ -556,7 +602,7 @@ tap_text "←" exact || true
 sleep 2
 scroll_down; scroll_down; scroll_down; scroll_down; scroll_down; scroll_down; scroll_down; scroll_down; sleep 1
 dump_ui 26-settings-bottom
-check "settings version 1.4" "PULSE v1.4" "$OUT/26-settings-bottom.xml"
+check "settings version 1.5" "PULSE v1.5" "$OUT/26-settings-bottom.xml"
 
 # ---- API: delete account removes the login ----
 UC="pulsedel${RUN}"; PC="pulsepass123"
