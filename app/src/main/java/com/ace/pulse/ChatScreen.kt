@@ -125,6 +125,9 @@ fun ChatScreen(chatId: String) {
     var imgOpen by remember { mutableStateOf<String?>(null) }
     var lastTyping by remember { mutableStateOf(0L) }
     var nowTick by remember { mutableStateOf(System.currentTimeMillis()) }
+    var quickOpen by remember { mutableStateOf(false) }
+    var selecting by remember { mutableStateOf(false) }
+    val picked = remember { mutableStateListOf<String>() }
 
     var recording by remember { mutableStateOf(false) }
     var recorder by remember { mutableStateOf<MediaRecorder?>(null) }
@@ -298,6 +301,36 @@ fun ChatScreen(chatId: String) {
     } else Store.openMessages
 
     Column(Modifier.fillMaxSize().background(C.Bg).navigationBarsPadding().imePadding()) {
+        if (selecting) {
+            Row(Modifier.fillMaxWidth().background(C.Card2).padding(horizontal = 6.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("✕", fontSize = 18.sp, color = C.Text, modifier = Modifier.clip(CircleShape).clickable { selecting = false; picked.clear() }.padding(horizontal = 10.dp, vertical = 4.dp))
+                Text("" + picked.size + " selected", color = C.Text, fontWeight = FontWeight.Bold, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                Text("COPY", color = C.Mint, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable {
+                    val txt = Store.openMessages.filter { it.id in picked }.joinToString("\n") { if (it.deletedForAll) "" else replyLabel(it) }.trim()
+                    if (txt.isNotEmpty()) {
+                        val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        cm.setPrimaryClip(ClipData.newPlainText("messages", txt))
+                        toast(ctx, "Copied " + picked.size + " messages")
+                    }
+                    selecting = false
+                    picked.clear()
+                }.padding(horizontal = 6.dp, vertical = 4.dp))
+                Text("STAR", color = C.Gold, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable {
+                    val list = Store.openMessages.filter { it.id in picked }
+                    for (m in list) if (!m.starred) Store.star(chatId, m)
+                    toast(ctx, "Starred " + list.size)
+                    selecting = false
+                    picked.clear()
+                }.padding(horizontal = 6.dp, vertical = 4.dp))
+                Text("DELETE", color = C.Danger, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable {
+                    val list = Store.openMessages.filter { it.id in picked }
+                    for (m in list) Store.deleteMessage(chatId, m, false)
+                    toast(ctx, "Deleted " + list.size)
+                    selecting = false
+                    picked.clear()
+                }.padding(horizontal = 6.dp, vertical = 4.dp))
+            }
+        } else {
         Row(Modifier.fillMaxWidth().background(C.Card).padding(horizontal = 6.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("←", fontSize = 22.sp, color = C.Text, modifier = Modifier.clip(CircleShape).clickable { Store.closeChat() }.padding(horizontal = 10.dp, vertical = 4.dp))
             if (isGroup) Avatar(chat.title(myId), chat.iconPath, chat.id, 38.dp) else UserAvatar(other, chat.title(myId), other?.id ?: chat.id, 38.dp)
@@ -339,6 +372,7 @@ fun ChatScreen(chatId: String) {
                     }
                 }
             }
+        }
         }
         if (searchOpen) {
             PField(searchQ, { searchQ = it }, "Search in chat", Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp))
@@ -402,7 +436,11 @@ fun ChatScreen(chatId: String) {
                                     Text(dayLabel(parseTs(m.createdAt)), color = C.Muted, fontSize = 10.sp, modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(C.Card).padding(horizontal = 10.dp, vertical = 3.dp))
                                 }
                             }
-                            MessageRow(m, chat, isGroup, m.replyTo?.let { byId[it] }, { selected = m }, { imgOpen = it }, { emoji -> Store.react(chatId, m, emoji) })
+                            MessageRow(m, chat, isGroup, m.replyTo?.let { byId[it] }, {
+                                if (selecting) {
+                                    if (m.id in picked) picked.remove(m.id) else picked.add(m.id)
+                                } else selected = m
+                            }, { imgOpen = it }, { emoji -> Store.react(chatId, m, emoji) }, selecting, m.id in picked)
                         }
                     }
                 }
@@ -542,6 +580,7 @@ fun ChatScreen(chatId: String) {
                 MenuRow("Message info", "ℹ") { infoFor = sel; selected = null }
             }
             MenuRow("Remind me", "⏰") { remindFor = sel; selected = null }
+            MenuRow("Select messages", "☑") { selecting = true; picked.clear(); picked.add(sel.id); selected = null }
             if (sel.senderId == SB.uid && sel.kind == "text" && !sel.deletedForAll) {
                 MenuRow("Edit", "✏") { editFor = sel; selected = null }
             }
@@ -556,7 +595,25 @@ fun ChatScreen(chatId: String) {
             MenuRow("Sticker", "⭐") { attachOpen = false; stickerOpen = true }
             MenuRow("GIF", "🎞") { attachOpen = false; gifOpen = true }
             MenuRow("Poll", "📊") { attachOpen = false; pollOpen = true }
+            MenuRow("Quick reply", "⚡") { attachOpen = false; quickOpen = true }
             MenuRow("Send later", "🕒") { attachOpen = false; laterOpen = true }
+        }
+    }
+
+    if (quickOpen) {
+        BottomSheet(title = "QUICK REPLIES", onDismiss = { quickOpen = false }) {
+            if (Store.quickReplies.isEmpty()) {
+                Text("No quick replies yet. Add one in Settings, then pick Quick reply.", color = C.Muted, fontSize = 13.sp, modifier = Modifier.padding(12.dp))
+            } else {
+                for (r in Store.quickReplies.toList()) {
+                    MenuRow(r, "⚡") {
+                        val nv = if (input.isBlank()) r else input + " " + r
+                        input = nv
+                        Store.drafts[chatId] = nv
+                        quickOpen = false
+                    }
+                }
+            }
         }
     }
 

@@ -292,7 +292,7 @@ else
   echo "B message arrives live in chat: NO (no chat found for B)" >> "$OUT/checks.txt"
 fi
 if [ -n "$BChat" ]; then
-  curl -s -X POST "$URL/rest/v1/pulse_messages" -H "apikey: $ANON" -H "Authorization: Bearer $TB" -H "Content-Type: application/json" -d "{\"chat_id\":\"$BChat\",\"sender_id\":\"$IB\",\"kind\":\"text\",\"body\":\"@$UA are you there\"}" > /dev/null
+  curl -s -X POST "$URL/rest/v1/pulse_messages" -H "apikey: $ANON" -H "Authorization: Bearer $TB" -H "Content-Type: application/json" -d "{\"chat_id\":\"$BChat\",\"sender_id\":\"$IB\",\"kind\":\"text\",\"body\":\"@all are you there\"}" > /dev/null
   MFOUND="NO"
   for _i in $(seq 1 8); do
     sleep 1
@@ -715,13 +715,15 @@ check "settings starred row" "STARRED MESSAGES" "$OUT/23-settings-chats.xml"
 check "settings blocked row" "BLOCKED USERS" "$OUT/23-settings-chats.xml"
 check "settings text size row" "Text size" "$OUT/23-settings-chats.xml"
 check "settings text size chips" "LARGE" "$OUT/23-settings-chats.xml"
-check "settings delete account row" "Delete account removes your profile" "$OUT/23-settings-chats.xml"
 check "settings reminders row" "REMINDERS &amp; SCHEDULED" "$OUT/23-settings-chats.xml"
+check "settings folders row" "CHAT FOLDERS" "$OUT/23-settings-chats.xml"
+check "settings quick replies row" "QUICK REPLIES" "$OUT/23-settings-chats.xml"
 tap_text "STARRED MESSAGES" exact || true
 sleep 4
 shot 24-starred 1
 dump_ui 24-starred
 check "starred screen shows message" "Hey B from Ace" "$OUT/24-starred.xml"
+check "starred screen shows multi-starred" "On my way" "$OUT/24-starred.xml"
 tap_text "←" exact || true
 sleep 2
 scroll_down; scroll_down; sleep 1
@@ -746,11 +748,118 @@ dump_ui 25c-reminders-empty
 check "reminders cancelled empty" "Nothing scheduled" "$OUT/25c-reminders-empty.xml"
 tap_text "←" exact || true
 sleep 2
+# ---- 9c. chat folders (1.9) ----
+scroll_down; scroll_down; sleep 1
+tap_text "CHAT FOLDERS" exact || true
+sleep 2
+dump_ui 27-folders-empty
+check "folders screen header" "CHAT FOLDERS" "$OUT/27-folders-empty.xml"
+check "folders empty hint" "No folders yet" "$OUT/27-folders-empty.xml"
+tap_text "Folder name" exact || true
+sleep 1; adb shell input text "Family" || true; sleep 1; kb_off
+sleep 1
+tap_reveal "Pulse B" 3 || true
+sleep 1
+tap_reveal "SAVE FOLDER" 3 || true
+sleep 2
+shot 27b-folders-saved 1
+dump_ui 27b-folders-saved
+check "folder saved" "Family" "$OUT/27b-folders-saved.xml"
+check "folder chat count" "1 chat" "$OUT/27b-folders-saved.xml"
+tap_text "←" exact || true
+sleep 2
+tap_text "CHATS" exact || true
+sleep 2
+dump_ui 27c-home-folder
+check "home folder chip" "FAMILY" "$OUT/27c-home-folder.xml"
+tap_text "FAMILY" any || true
+sleep 2
+shot 27d-folder-filter 1
+dump_ui 27d-folder-filter
+check "folder filter shows chat" "Pulse B" "$OUT/27d-folder-filter.xml"
+tap_text "ALL" exact || true
+sleep 2
+# ---- 9d. quick replies (1.9) ----
+tap_text "SETTINGS" exact || true
+sleep 2
+scroll_down; scroll_down; sleep 1
+tap_text "QUICK REPLIES" exact || true
+sleep 2
+dump_ui 28-quick-replies
+check "quick replies header" "QUICK REPLIES" "$OUT/28-quick-replies.xml"
+tap_text "Quick reply text" exact || true
+sleep 1; adb shell input text "On%smy%sway" || true; sleep 1; kb_off
+sleep 1
+tap_reveal "SAVE REPLY" 3 || true
+sleep 2
+shot 28b-quick-saved 1
+dump_ui 28b-quick-saved
+check "quick reply saved" "On my way" "$OUT/28b-quick-saved.xml"
+tap_text "←" exact || true
+sleep 2
+tap_text "CHATS" exact || true
+sleep 2
+tap_text "Pulse B" exact || true
+sleep 3
+tap_text "＋" exact || true
+sleep 2
+dump_ui 28c-attach
+check "attach sheet quick reply" "Quick reply" "$OUT/28c-attach.xml"
+tap_text "Quick reply" exact || true
+sleep 2
+dump_ui 28d-quick-sheet
+check "quick reply listed" "On my way" "$OUT/28d-quick-sheet.xml"
+tap_text "On my way" exact || true
+sleep 2
+dump_ui 28e-quick-inserted
+check "quick reply inserted" "➤" "$OUT/28e-quick-inserted.xml"
+tap_text "➤" exact || true
+sleep 4
+QR="NO"
+if [ -n "$BChat" ]; then
+  R=$(curl -s "$URL/rest/v1/pulse_messages?chat_id=eq.$BChat&select=body&order=created_at.desc&limit=10" -H "apikey: $ANON" -H "Authorization: Bearer $TB")
+  if echo "$R" | grep -qF "On my way"; then QR="YES"; fi
+fi
+if [ "$QR" = "YES" ]; then echo "quick reply message sent: YES" >> "$OUT/checks.txt"; else echo "quick reply message sent: NO" >> "$OUT/checks.txt"; fi
+# ---- 9e. multi-select messages (1.9) ----
+long_press_text "On my way" || true
+sleep 2
+dump_ui 29-msg-sheet
+check "message sheet select" "Select messages" "$OUT/29-msg-sheet.xml"
+tap_text "Select messages" exact || true
+sleep 2
+dump_ui 29b-selecting
+check "select bar count one" "1 selected" "$OUT/29b-selecting.xml"
+check "select bar star button" "STAR" "$OUT/29b-selecting.xml"
+check "select bar delete button" "DELETE" "$OUT/29b-selecting.xml"
+check "select bar copy button" "COPY" "$OUT/29b-selecting.xml"
+tap_text "Hey B from Ace" exact || true
+sleep 1
+dump_ui 29c-two
+check "select bar count two" "2 selected" "$OUT/29c-two.xml"
+shot 29c-select 1
+tap_text "STAR" exact || true
+sleep 3
+dump_ui 29d-after-star
+check "select bar closed" "Pulse B" "$OUT/29d-after-star.xml"
+long_press_text "On my way" || true
+sleep 2
+tap_text "Select messages" exact || true
+sleep 2
+tap_text "DELETE" exact || true
+sleep 3
+dump_ui 29e-after-delete
+if grep -qF "On my way" "$OUT/29e-after-delete.xml" 2>/dev/null; then echo "multi delete removes message: NO" >> "$OUT/checks.txt"; else echo "multi delete removes message: YES" >> "$OUT/checks.txt"; fi
+tap_text "←" exact || true
+sleep 2
+tap_text "SETTINGS" exact || true
+sleep 2
 scroll_down; scroll_down; scroll_down; scroll_down; scroll_down; scroll_down; scroll_down; scroll_down; sleep 1
 dump_ui 26-settings-bottom
 check "settings restore backup button" "RESTORE BACKUP" "$OUT/26-settings-bottom.xml"
 check "settings delete account button" "DELETE ACCOUNT" "$OUT/26-settings-bottom.xml"
-check "settings version 1.8" "PULSE v1.8" "$OUT/26-settings-bottom.xml"
+check "settings delete account row" "Delete account removes your profile" "$OUT/26-settings-bottom.xml"
+check "settings version 1.9" "PULSE v1.9" "$OUT/26-settings-bottom.xml"
 
 # ---- API: delete account removes the login ----
 UC="pulsedel${RUN}"; PC="pulsepass123"

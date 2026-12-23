@@ -142,7 +142,7 @@ fun highlightMentions(text: String): AnnotatedString {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun MessageRow(msg: Message, chat: Chat, isGroup: Boolean, replyMsg: Message?, onLongPress: () -> Unit, onOpenImage: (String) -> Unit, onReact: (String) -> Unit) {
+fun MessageRow(msg: Message, chat: Chat, isGroup: Boolean, replyMsg: Message?, onLongPress: () -> Unit, onOpenImage: (String) -> Unit, onReact: (String) -> Unit, selecting: Boolean = false, picked: Boolean = false) {
     val mine = msg.senderId == SB.uid
     if (msg.kind == "system") {
         Box(Modifier.fillMaxWidth().padding(vertical = 4.dp), contentAlignment = Alignment.Center) {
@@ -164,6 +164,9 @@ fun MessageRow(msg: Message, chat: Chat, isGroup: Boolean, replyMsg: Message?, o
         horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start,
         verticalAlignment = Alignment.Bottom
     ) {
+        if (selecting) {
+            Text(if (picked) "☑" else "☐", color = if (picked) C.Emerald else C.Muted, fontSize = 18.sp, modifier = Modifier.padding(end = 4.dp, bottom = 6.dp))
+        }
         if (!mine && isGroup) {
             UserAvatar(sender, "?", msg.senderId, 28.dp)
             Spacer(Modifier.width(6.dp))
@@ -176,7 +179,7 @@ fun MessageRow(msg: Message, chat: Chat, isGroup: Boolean, replyMsg: Message?, o
                 Text("MENTIONED YOU", color = C.Gold, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, modifier = Modifier.padding(start = 6.dp, bottom = 2.dp))
             }
             Column(
-                Modifier.clip(shape).background(bg).combinedClickable(onClick = {}, onLongClick = onLongPress).padding(if (msg.kind == "sticker") 2.dp else 9.dp)
+                Modifier.clip(shape).background(bg).combinedClickable(onClick = { if (selecting) onLongPress() }, onLongClick = onLongPress).padding(if (msg.kind == "sticker") 2.dp else 9.dp)
             ) {
                 if (msg.forwarded) Text("↪ Forwarded", color = metaColor, fontSize = 10.sp, fontStyle = FontStyle.Italic)
                 if (msg.replyTo != null) ReplyQuote(replyMsg, mine, msg.kind == "sticker")

@@ -25,6 +25,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -177,6 +178,10 @@ fun SettingsScreen() {
             PButton("BLOCKED USERS", { Store.nav = Nav.Blocked }, Modifier.fillMaxWidth(), color = C.Card2, textColor = C.Text)
             Spacer(Modifier.height(8.dp))
             PButton("REMINDERS & SCHEDULED", { Store.nav = Nav.Reminders }, Modifier.fillMaxWidth(), color = C.Card2, textColor = C.Text)
+            Spacer(Modifier.height(8.dp))
+            PButton("CHAT FOLDERS", { Store.nav = Nav.Folders }, Modifier.fillMaxWidth(), color = C.Card2, textColor = C.Text)
+            Spacer(Modifier.height(8.dp))
+            PButton("QUICK REPLIES", { Store.nav = Nav.QuickReplies }, Modifier.fillMaxWidth(), color = C.Card2, textColor = C.Text)
             Spacer(Modifier.height(12.dp))
             Text("Text size", color = C.Text, fontWeight = FontWeight.Bold, fontSize = 13.sp)
             Spacer(Modifier.height(6.dp))
@@ -430,6 +435,118 @@ fun RemindersScreen() {
                     }
                 }
             }
+        }
+    }
+}
+
+
+@Composable
+fun FoldersScreen() {
+    val ctx = LocalContext.current
+    BackHandler { Store.nav = Nav.Home }
+    var name by remember { mutableStateOf("") }
+    val picked = remember { mutableStateListOf<String>() }
+    Column(Modifier.fillMaxSize().background(C.Bg)) {
+        Row(Modifier.fillMaxWidth().background(C.Card).padding(horizontal = 6.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("←", fontSize = 22.sp, color = C.Text, modifier = Modifier.clip(CircleShape).clickable { Store.nav = Nav.Home }.padding(horizontal = 10.dp, vertical = 2.dp))
+            Text("CHAT FOLDERS", color = C.Gold, fontWeight = FontWeight.Bold, fontSize = 15.sp, letterSpacing = 1.sp)
+        }
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp)) {
+            if (Store.folders.isEmpty()) {
+                Text("No folders yet. Group chats into a folder, then pick it from the chips on Chats.", color = C.Muted, fontSize = 13.sp, modifier = Modifier.padding(bottom = 10.dp))
+            } else {
+                SectionTitle("YOUR FOLDERS · " + Store.folders.size)
+                for (f in Store.folders.toList()) {
+                    Row(Modifier.fillMaxWidth().padding(vertical = 5.dp).clip(RoundedCornerShape(12.dp)).background(C.Card).padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("📁", fontSize = 16.sp, modifier = Modifier.width(28.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(f.name, color = C.Text, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                            Text("" + f.chatIds.size + " " + (if (f.chatIds.size == 1) "chat" else "chats"), color = C.Muted, fontSize = 11.sp)
+                        }
+                        PButton("DELETE", {
+                            Store.deleteFolder(f.id)
+                            toast(ctx, "Folder deleted")
+                        }, color = C.Card2, textColor = C.Text)
+                    }
+                }
+            }
+            SectionTitle("NEW FOLDER")
+            CardBox {
+                PField(name, { name = it }, "Folder name", Modifier.fillMaxWidth())
+                Spacer(Modifier.height(8.dp))
+                Text("Pick chats for this folder", color = C.Muted, fontSize = 12.sp)
+                for (c in Store.chats.filter { !it.archived }) {
+                    val on = c.id in picked
+                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable {
+                        if (on) picked.remove(c.id) else picked.add(c.id)
+                    }.padding(vertical = 8.dp, horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(if (on) "☑" else "☐", color = if (on) C.Emerald else C.Muted, fontSize = 16.sp)
+                        Spacer(Modifier.width(8.dp))
+                        if (c.kind == "group") Avatar(c.title(SB.uid), c.iconPath, c.id, 34.dp) else UserAvatar(c.other(SB.uid), c.title(SB.uid), c.id, 34.dp)
+                        Spacer(Modifier.width(10.dp))
+                        Text(c.title(SB.uid), color = C.Text, fontSize = 14.sp)
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                PButton("SAVE FOLDER", {
+                    if (name.trim().isEmpty()) {
+                        toast(ctx, "Type a folder name")
+                    } else if (picked.isEmpty()) {
+                        toast(ctx, "Pick at least one chat")
+                    } else {
+                        Store.saveFolder(name.trim(), picked.toList())
+                        name = ""
+                        picked.clear()
+                        toast(ctx, "Folder saved")
+                    }
+                }, Modifier.fillMaxWidth())
+            }
+            Spacer(Modifier.height(20.dp))
+        }
+    }
+}
+
+@Composable
+fun QuickRepliesScreen() {
+    val ctx = LocalContext.current
+    BackHandler { Store.nav = Nav.Home }
+    var text by remember { mutableStateOf("") }
+    Column(Modifier.fillMaxSize().background(C.Bg)) {
+        Row(Modifier.fillMaxWidth().background(C.Card).padding(horizontal = 6.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("←", fontSize = 22.sp, color = C.Text, modifier = Modifier.clip(CircleShape).clickable { Store.nav = Nav.Home }.padding(horizontal = 10.dp, vertical = 2.dp))
+            Text("QUICK REPLIES", color = C.Gold, fontWeight = FontWeight.Bold, fontSize = 15.sp, letterSpacing = 1.sp)
+        }
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp)) {
+            if (Store.quickReplies.isEmpty()) {
+                Text("No quick replies yet. Save one, then send it from ＋ in any chat.", color = C.Muted, fontSize = 13.sp, modifier = Modifier.padding(bottom = 10.dp))
+            } else {
+                SectionTitle("SAVED · " + Store.quickReplies.size)
+                for (r in Store.quickReplies.toList()) {
+                    Row(Modifier.fillMaxWidth().padding(vertical = 5.dp).clip(RoundedCornerShape(12.dp)).background(C.Card).padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("⚡", fontSize = 16.sp, modifier = Modifier.width(28.dp))
+                        Text(r, color = C.Text, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                        PButton("DELETE", {
+                            Store.deleteQuickReply(r)
+                            toast(ctx, "Deleted")
+                        }, color = C.Card2, textColor = C.Text)
+                    }
+                }
+            }
+            SectionTitle("NEW QUICK REPLY")
+            CardBox {
+                PField(text, { text = it }, "Quick reply text", Modifier.fillMaxWidth())
+                Spacer(Modifier.height(8.dp))
+                PButton("SAVE REPLY", {
+                    if (text.trim().isEmpty()) {
+                        toast(ctx, "Type a reply first")
+                    } else {
+                        Store.saveQuickReply(text.trim())
+                        text = ""
+                        toast(ctx, "Quick reply saved")
+                    }
+                }, Modifier.fillMaxWidth())
+            }
+            Spacer(Modifier.height(20.dp))
         }
     }
 }

@@ -106,6 +106,8 @@ fun PulseRoot() {
             nav is Nav.Starred -> StarredScreen()
             nav is Nav.Blocked -> BlockedScreen()
             nav is Nav.Reminders -> RemindersScreen()
+            nav is Nav.Folders -> FoldersScreen()
+            nav is Nav.QuickReplies -> QuickRepliesScreen()
         }
     }
 }

@@ -10,7 +10,9 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -251,6 +253,18 @@ private fun ChatsTab() {
         Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp)) {
             ChoiceChips(listOf("all" to "ALL", "unread" to "UNREAD", "groups" to "GROUPS"), chatFilter) { f -> chatFilter = f }
         }
+        if (Store.folders.isNotEmpty()) {
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                for (f in Store.folders.toList()) {
+                    val on = chatFilter == "folder:" + f.id
+                    Text(
+                        "📁 " + f.name.uppercase(),
+                        color = if (on) C.Ink else C.Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                        modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(if (on) C.Emerald else C.Card2).clickable { chatFilter = if (on) "all" else "folder:" + f.id }.padding(horizontal = 10.dp, vertical = 6.dp)
+                    )
+                }
+            }
+        }
         val active = Store.chats.filter { !it.archived && (!it.locked || Store.unlocked[it.id] == true) }
         val lockedList = Store.chats.filter { !it.archived && it.locked && Store.unlocked[it.id] != true }
         val archivedList = Store.chats.filter { it.archived }
@@ -269,9 +283,10 @@ private fun ChatsTab() {
             }
         }
         val filtered = active.filter { c ->
-            val byFilter = when (chatFilter) {
-                "unread" -> c.unread > 0
-                "groups" -> c.kind == "group"
+            val byFilter = when {
+                chatFilter.startsWith("folder:") -> Store.folders.firstOrNull { it.id == chatFilter.removePrefix("folder:") }?.chatIds?.contains(c.id) == true
+                chatFilter == "unread" -> c.unread > 0
+                chatFilter == "groups" -> c.kind == "group"
                 else -> true
             }
             byFilter && (q.isEmpty() || c.title(myId).lowercase().contains(q) || (c.lastMessage?.body ?: "").lowercase().contains(q) || c.members.any { it.name().lowercase().contains(q) || it.username.lowercase().contains(q) })
@@ -318,7 +333,7 @@ private fun ChatsTab() {
                     item {
                         Box(Modifier.fillMaxWidth().padding(30.dp), contentAlignment = Alignment.Center) {
                             Text(
-                                if (q.isNotEmpty()) "No chats match \"$q\"" else if (chatFilter == "unread") "No unread chats" else "No group chats yet",
+                                if (q.isNotEmpty()) "No chats match \"$q\"" else if (chatFilter.startsWith("folder:")) "No chats in this folder" else if (chatFilter == "unread") "No unread chats" else "No group chats yet",
                                 color = C.Muted
                             )
                         }

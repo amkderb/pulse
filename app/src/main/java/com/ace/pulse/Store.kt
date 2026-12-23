@@ -31,6 +31,8 @@ sealed class Nav {
     object Starred : Nav()
     object Blocked : Nav()
     object Reminders : Nav()
+    object Folders : Nav()
+    object QuickReplies : Nav()
 }
 
 data class ScheduledMsg(val id: String, val chatId: String, val body: String, val at: Long, val replyTo: String? = null)
@@ -38,6 +40,8 @@ data class ScheduledMsg(val id: String, val chatId: String, val body: String, va
 data class MsgReminder(val id: String, val chatId: String, val chatTitle: String, val text: String, val at: Long)
 
 data class BroadcastList(val name: String, val ids: List<String>)
+
+data class ChatFolder(val id: String, val name: String, val chatIds: List<String>)
 
 object Store {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -58,6 +62,8 @@ object Store {
     val scheduled = mutableStateListOf<ScheduledMsg>()
     val reminders = mutableStateListOf<MsgReminder>()
     val broadcastLists = mutableStateListOf<BroadcastList>()
+    val folders = mutableStateListOf<ChatFolder>()
+    val quickReplies = mutableStateListOf<String>()
     var openUnread by mutableStateOf(0)
     var textSize by mutableStateOf("default")
     val msgFontSize: TextUnit get() = when (textSize) { "small" -> 13.sp; "large" -> 18.sp; else -> 15.sp }
@@ -93,6 +99,8 @@ object Store {
         loadScheduled()
         loadReminders()
         loadBroadcastLists()
+        loadFolders()
+        loadQuickReplies()
         if (started) return
         started = true
         realtime.start()
@@ -160,6 +168,8 @@ object Store {
         unlocked.clear()
         scheduled.clear()
         broadcastLists.clear()
+        folders.clear()
+        quickReplies.clear()
         openUnread = 0
         openChatId = null
         me = null
@@ -685,6 +695,87 @@ object Store {
         broadcastLists.removeAll { it.name.equals(name, true) }
         broadcastLists.add(BroadcastList(name, ids))
         persistBroadcastLists()
+    }
+
+    private fun loadFolders() {
+        try {
+            val arr = ja(prefs.getString("chat_folders", "[]"))
+            val list = ArrayList<ChatFolder>()
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val name = o.s("name")
+                val id = o.s("id").ifBlank { "f" + i }
+                val idArr = o.optJSONArray("ids") ?: JSONArray()
+                val ids = ArrayList<String>()
+                for (j in 0 until idArr.length()) {
+                    val cid = idArr.optString(j, "")
+                    if (cid.isNotBlank()) ids.add(cid)
+                }
+                if (name.isNotBlank() && ids.isNotEmpty()) list.add(ChatFolder(id, name, ids))
+            }
+            folders.clear()
+            folders.addAll(list)
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun persistFolders() {
+        try {
+            val arr = JSONArray()
+            for (f in folders) {
+                val ids = JSONArray()
+                f.chatIds.forEach { ids.put(it) }
+                arr.put(obj("id" to f.id, "name" to f.name, "ids" to ids))
+            }
+            prefs.edit().putString("chat_folders", arr.toString()).apply()
+        } catch (_: Exception) {
+        }
+    }
+
+    fun saveFolder(name: String, ids: List<String>) {
+        val n = name.trim()
+        if (n.isEmpty() || ids.isEmpty()) return
+        folders.removeAll { it.name.equals(n, true) }
+        folders.add(ChatFolder(UUID.randomUUID().toString().take(8), n, ids))
+        persistFolders()
+    }
+
+    fun deleteFolder(id: String) {
+        folders.removeAll { it.id == id }
+        persistFolders()
+    }
+
+    private fun loadQuickReplies() {
+        try {
+            val arr = ja(prefs.getString("quick_replies", "[]"))
+            val list = ArrayList<String>()
+            for (i in 0 until arr.length()) {
+                val t = arr.optString(i, "")
+                if (t.isNotBlank()) list.add(t)
+            }
+            quickReplies.clear()
+            quickReplies.addAll(list)
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun persistQuickReplies() {
+        try {
+            prefs.edit().putString("quick_replies", JSONArray(quickReplies.toList()).toString()).apply()
+        } catch (_: Exception) {
+        }
+    }
+
+    fun saveQuickReply(text: String) {
+        val t = text.trim()
+        if (t.isEmpty()) return
+        if (!quickReplies.contains(t)) quickReplies.add(t)
+        persistQuickReplies()
+    }
+
+    fun deleteQuickReply(text: String) {
+        quickReplies.remove(text)
+        persistQuickReplies()
     }
 
     fun restoreBackup(jsonText: String, onDone: (Int, Int, String?) -> Unit) {
