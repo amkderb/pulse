@@ -792,6 +792,7 @@ private fun PollDialog(onDismiss: () -> Unit, onCreate: (String, List<String>) -
             TextButton(onClick = {
                 val q = question.trim()
                 val opts = options.map { it.trim() }.filter { it.isNotEmpty() }
+                android.util.Log.d("Pulse", "poll confirm q=" + q + " opts=" + opts)
                 if (q.isNotEmpty() && opts.size >= 2) onCreate(q, opts)
             }) { Text("CREATE POLL", color = C.Emerald, fontWeight = FontWeight.Bold) }
         },

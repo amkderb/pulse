@@ -174,8 +174,14 @@ scroll_find() {
   for _j in $(seq 1 "$tries"); do
     dump_ui "$out"
     if grep -qF -- "$want" "$OUT/$out.xml" 2>/dev/null; then return 0; fi
-    adb shell input swipe $((W / 2)) $((H * 62 / 100)) $((W / 2)) $((H * 45 / 100)) 300 || true
+    adb shell input swipe $((W / 2)) $((H * 58 / 100)) $((W / 2)) $((H * 46 / 100)) 300 || true
     sleep 1
+  done
+  for _k in 1 2 3 4; do
+    adb shell input swipe $((W / 2)) $((H * 46 / 100)) $((W / 2)) $((H * 54 / 100)) 300 || true
+    sleep 1
+    dump_ui "$out"
+    if grep -qF -- "$want" "$OUT/$out.xml" 2>/dev/null; then return 0; fi
   done
   return 1
 }
@@ -400,6 +406,10 @@ dump_ui 13-unlock-dialog
 check "unlock dialog" "Unlock chat" "$OUT/13-unlock-dialog.xml"
 tap_text "PIN" exact || true; sleep 1; adb shell input text "1234" || true; sleep 1; kb_off
 tap_text "UNLOCK" exact || true
+sleep 3
+dump_ui 14-unlocked-list
+check "locked chat unlocked in list" "Pulse B" "$OUT/14-unlocked-list.xml"
+tap_text "Pulse B" exact || true
 sleep 3
 dump_ui 14-unlocked-open
 check "locked chat opens after pin" "Message" "$OUT/14-unlocked-open.xml"

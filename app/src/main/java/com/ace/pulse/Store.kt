@@ -428,6 +428,7 @@ object Store {
                 refreshChatsSoon()
                 onDone(null)
             } catch (e: Exception) {
+                android.util.Log.e("Pulse", "sendPoll failed: " + (e.message ?: e.javaClass.simpleName), e)
                 onDone(e.message ?: "Could not create poll")
             }
         }
@@ -506,7 +507,7 @@ object Store {
         }
     }
 
-    fun exportChat(chatId: String, onDone: (String?, String?) -> Unit = {}) {
+    fun exportChat(chatId: String, onDone: (String?, String?) -> Unit = { _, _ -> }) {
         scope.launch {
             try {
                 val path = withContext(Dispatchers.IO) {
