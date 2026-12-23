@@ -121,6 +121,7 @@ fun ChatScreen(chatId: String) {
     var infoFor by remember { mutableStateOf<Message?>(null) }
     var remindFor by remember { mutableStateOf<Message?>(null) }
     var searchQ by remember { mutableStateOf("") }
+    var searchFilter by remember { mutableStateOf("all") }
     var imgOpen by remember { mutableStateOf<String?>(null) }
     var lastTyping by remember { mutableStateOf(0L) }
     var nowTick by remember { mutableStateOf(System.currentTimeMillis()) }
@@ -285,7 +286,16 @@ fun ChatScreen(chatId: String) {
         else -> ""
     }
     val byId = Store.openMessages.associateBy { it.id }
-    val msgs = if (searchOpen && searchQ.isNotBlank()) Store.openMessages.filter { it.body.contains(searchQ, true) || (it.mediaName ?: "").contains(searchQ, true) } else Store.openMessages
+    val searchActive = searchOpen && (searchQ.isNotBlank() || searchFilter != "all")
+    val msgs = if (searchActive) Store.openMessages.filter { m ->
+        (searchQ.isBlank() || m.body.contains(searchQ, true) || (m.mediaName ?: "").contains(searchQ, true)) &&
+            when (searchFilter) {
+                "text" -> m.kind == "text" || m.kind == "poll"
+                "media" -> m.kind == "image" || m.kind == "voice" || m.kind == "file" || m.kind == "sticker" || m.kind == "gif"
+                "links" -> m.body.contains("http://", true) || m.body.contains("https://", true) || m.body.contains("www.", true)
+                else -> true
+            }
+    } else Store.openMessages
 
     Column(Modifier.fillMaxSize().background(C.Bg).navigationBarsPadding().imePadding()) {
         Row(Modifier.fillMaxWidth().background(C.Card).padding(horizontal = 6.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -296,7 +306,7 @@ fun ChatScreen(chatId: String) {
                 Text(chat.title(myId), color = C.Text, fontWeight = FontWeight.Bold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (subtitle.isNotEmpty()) Text(subtitle, color = if (typing) C.Mint else C.Muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            Text("🔍", fontSize = 17.sp, modifier = Modifier.clip(CircleShape).clickable { searchOpen = !searchOpen; if (!searchOpen) searchQ = "" }.padding(8.dp))
+            Text("🔍", fontSize = 17.sp, modifier = Modifier.clip(CircleShape).clickable { searchOpen = !searchOpen; if (!searchOpen) { searchQ = ""; searchFilter = "all" } }.padding(8.dp))
             Box {
                 Text("⋮", fontSize = 22.sp, color = C.Text, modifier = Modifier.clip(CircleShape).clickable { menuOpen = true }.padding(horizontal = 10.dp, vertical = 4.dp))
                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }, containerColor = C.Card) {
@@ -332,7 +342,10 @@ fun ChatScreen(chatId: String) {
         }
         if (searchOpen) {
             PField(searchQ, { searchQ = it }, "Search in chat", Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp))
-            if (searchQ.isNotBlank()) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 2.dp)) {
+                ChoiceChips(listOf("all" to "ALL", "text" to "TEXT", "media" to "MEDIA", "links" to "LINKS"), searchFilter) { f -> searchFilter = f }
+            }
+            if (searchActive) {
                 Text(if (msgs.isEmpty()) "No matches" else "${msgs.size} match" + (if (msgs.size == 1) "" else "es"), color = C.Muted, fontSize = 11.sp, modifier = Modifier.padding(start = 16.dp, bottom = 4.dp))
             }
         }
@@ -372,10 +385,10 @@ fun ChatScreen(chatId: String) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("Loading messages...", color = C.Muted) }
                 } else if (msgs.isEmpty()) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Text(if (searchOpen && searchQ.isNotBlank()) "No matches" else "Say hi. Messages sync live between phones.", color = C.Muted, fontSize = 13.sp, modifier = Modifier.padding(24.dp))
+                        Text(if (searchActive) "No matches" else "Say hi. Messages sync live between phones.", color = C.Muted, fontSize = 13.sp, modifier = Modifier.padding(24.dp))
                     }
                 } else {
-                    val unreadStart = if (!(searchOpen && searchQ.isNotBlank()) && Store.openUnread > 0) (Store.openMessages.size - Store.openUnread).coerceAtLeast(0) else -1
+                    val unreadStart = if (!searchActive && Store.openUnread > 0) (Store.openMessages.size - Store.openUnread).coerceAtLeast(0) else -1
                     LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 8.dp)) {
                         itemsIndexed(msgs, key = { _, m -> m.id }) { idx, m ->
                             val prev = if (idx > 0) msgs[idx - 1] else null

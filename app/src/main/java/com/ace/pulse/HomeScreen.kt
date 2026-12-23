@@ -213,6 +213,7 @@ fun SetPinDialog(title: String, hint: String, onDismiss: () -> Unit, onOk: (Stri
 private fun ChatsTab() {
     val myId = SB.uid
     var query by remember { mutableStateOf("") }
+    var chatFilter by remember { mutableStateOf("all") }
     var showSearch by remember { mutableStateOf(false) }
     var showArchived by remember { mutableStateOf(false) }
     var sheetChat by remember { mutableStateOf<Chat?>(null) }
@@ -241,12 +242,20 @@ private fun ChatsTab() {
         if (showSearch) {
             PField(query, { query = it }, "Search chats", Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp))
         }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp)) {
+            ChoiceChips(listOf("all" to "ALL", "unread" to "UNREAD", "groups" to "GROUPS"), chatFilter) { f -> chatFilter = f }
+        }
         val active = Store.chats.filter { !it.archived && (!it.locked || Store.unlocked[it.id] == true) }
         val lockedList = Store.chats.filter { !it.archived && it.locked && Store.unlocked[it.id] != true }
         val archivedList = Store.chats.filter { it.archived }
         val q = query.trim().lowercase()
         val filtered = active.filter { c ->
-            q.isEmpty() || c.title(myId).lowercase().contains(q) || (c.lastMessage?.body ?: "").lowercase().contains(q) || c.members.any { it.name().lowercase().contains(q) || it.username.lowercase().contains(q) }
+            val byFilter = when (chatFilter) {
+                "unread" -> c.unread > 0
+                "groups" -> c.kind == "group"
+                else -> true
+            }
+            byFilter && (q.isEmpty() || c.title(myId).lowercase().contains(q) || (c.lastMessage?.body ?: "").lowercase().contains(q) || c.members.any { it.name().lowercase().contains(q) || it.username.lowercase().contains(q) })
         }
         val pinned = filtered.filter { it.pinned }
         val rest = filtered.filter { !it.pinned }
@@ -286,10 +295,13 @@ private fun ChatsTab() {
                         items(archivedList, key = { "a-" + it.id }) { c -> ChatRow(c, { Store.openChat(c.id) }, { sheetChat = c }) }
                     }
                 }
-                if (q.isNotEmpty() && filtered.isEmpty()) {
+                if (filtered.isEmpty() && pinned.isEmpty() && rest.isEmpty() && (q.isNotEmpty() || chatFilter != "all")) {
                     item {
                         Box(Modifier.fillMaxWidth().padding(30.dp), contentAlignment = Alignment.Center) {
-                            Text("No chats match \"$q\"", color = C.Muted)
+                            Text(
+                                if (q.isNotEmpty()) "No chats match \"$q\"" else if (chatFilter == "unread") "No unread chats" else "No group chats yet",
+                                color = C.Muted
+                            )
                         }
                     }
                 }
@@ -368,7 +380,7 @@ private fun ChatsTab() {
 @Composable
 fun BroadcastDialog(onDismiss: () -> Unit) {
     val myId = SB.uid
-    val targets = Store.chats.filter { it.kind != "group" && !it.locked && it.other(myId) != null }
+    val targets = Store.chats.filter { it.kind != "group" && (!it.locked || Store.unlocked[it.id] == true) && it.other(myId) != null }
     val picked = remember { mutableStateListOf<String>() }
     var text by remember { mutableStateOf("") }
     AlertDialog(

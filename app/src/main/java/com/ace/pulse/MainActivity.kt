@@ -105,6 +105,7 @@ fun PulseRoot() {
             nav is Nav.NewGroup -> NewGroupScreen()
             nav is Nav.Starred -> StarredScreen()
             nav is Nav.Blocked -> BlockedScreen()
+            nav is Nav.Reminders -> RemindersScreen()
         }
     }
 }

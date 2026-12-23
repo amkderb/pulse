@@ -35,6 +35,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
@@ -174,6 +175,8 @@ fun SettingsScreen() {
             PButton("STARRED MESSAGES", { Store.nav = Nav.Starred }, Modifier.fillMaxWidth(), color = C.Card2, textColor = C.Text)
             Spacer(Modifier.height(8.dp))
             PButton("BLOCKED USERS", { Store.nav = Nav.Blocked }, Modifier.fillMaxWidth(), color = C.Card2, textColor = C.Text)
+            Spacer(Modifier.height(8.dp))
+            PButton("REMINDERS & SCHEDULED", { Store.nav = Nav.Reminders }, Modifier.fillMaxWidth(), color = C.Card2, textColor = C.Text)
             Spacer(Modifier.height(12.dp))
             Text("Text size", color = C.Text, fontWeight = FontWeight.Bold, fontSize = 13.sp)
             Spacer(Modifier.height(6.dp))
@@ -367,6 +370,63 @@ fun BlockedScreen() {
                                 }
                             }
                         }, color = C.Card2, textColor = C.Text)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun RemindersScreen() {
+    val ctx = LocalContext.current
+    BackHandler { Store.nav = Nav.Home }
+    Column(Modifier.fillMaxSize().background(C.Bg)) {
+        Row(Modifier.fillMaxWidth().background(C.Card).padding(horizontal = 6.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("←", fontSize = 22.sp, color = C.Text, modifier = Modifier.clip(CircleShape).clickable { Store.nav = Nav.Home }.padding(horizontal = 10.dp, vertical = 2.dp))
+            Text("REMINDERS & SCHEDULED", color = C.Gold, fontWeight = FontWeight.Bold, fontSize = 15.sp, letterSpacing = 1.sp)
+        }
+        val rems = Store.reminders.toList().sortedBy { it.at }
+        val sched = Store.scheduled.toList().sortedBy { it.at }
+        if (rems.isEmpty() && sched.isEmpty()) {
+            Text("Nothing scheduled. Long-press a message and tap Remind me, or use Send later.", color = C.Muted, fontSize = 13.sp, modifier = Modifier.padding(20.dp))
+        } else {
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp)) {
+                if (rems.isNotEmpty()) {
+                    SectionTitle("REMINDERS · ${rems.size}")
+                    for (r in rems) {
+                        Row(Modifier.fillMaxWidth().padding(vertical = 5.dp).clip(RoundedCornerShape(12.dp)).background(C.Card).padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text("⏰", fontSize = 16.sp, modifier = Modifier.width(28.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text((r.chatTitle.ifBlank { "Chat" }) + " · " + clock(r.at), color = C.Gold, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                Spacer(Modifier.height(2.dp))
+                                Text(r.text, color = C.Text, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            PButton("CANCEL", {
+                                Store.cancelReminder(r.id)
+                                toast(ctx, "Reminder cancelled")
+                            }, color = C.Card2, textColor = C.Text)
+                        }
+                    }
+                }
+                if (sched.isNotEmpty()) {
+                    SectionTitle("SCHEDULED · ${sched.size}")
+                    for (s in sched) {
+                        val chat = Store.chats.firstOrNull { it.id == s.chatId }
+                        Row(Modifier.fillMaxWidth().padding(vertical = 5.dp).clip(RoundedCornerShape(12.dp)).background(C.Card).padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text("🕒", fontSize = 16.sp, modifier = Modifier.width(28.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text((chat?.title(SB.uid) ?: "Chat") + " · " + clock(s.at), color = C.Gold, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                Spacer(Modifier.height(2.dp))
+                                Text(s.body.replace("\n", " "), color = C.Text, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            PButton("CANCEL", {
+                                Store.cancelScheduled(s.id)
+                                toast(ctx, "Scheduled message cancelled")
+                            }, color = C.Card2, textColor = C.Text)
+                        }
                     }
                 }
             }

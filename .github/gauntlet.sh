@@ -426,6 +426,12 @@ tap_text "In 1 minute" exact || true
 sleep 2
 long_press_text "Hey B from Ace" || true
 sleep 2
+tap_text "Remind me" exact || true
+sleep 2
+tap_text "In 1 hour" exact || true
+sleep 2
+long_press_text "Hey B from Ace" || true
+sleep 2
 tap_text "Pin message" exact || true
 sleep 3
 dump_ui 09h-pinned
@@ -455,9 +461,15 @@ dump_ui 11-setpin
 check "set pin dialog" "SET PIN" "$OUT/11-setpin.xml"
 tap_text "PIN" exact || true; sleep 1; adb shell input text "1234" || true; sleep 1; kb_off; sleep 2
 tap_reveal "SET PIN" 2 || true
-sleep 2
+sleep 3
+kb_off; sleep 6
 tap_text "←" exact || true
 sleep 2
+dump_ui 12-locked-list
+if ! grep -qF "CHATS" "$OUT/12-locked-list.xml" 2>/dev/null; then
+  tap_text "←" exact || true
+  sleep 2
+fi
 tap_text "CHATS" exact || true
 sleep 2
 shot 12-locked-list 1
@@ -547,6 +559,23 @@ shot 22-chats-list 1
 dump_ui 22-chats-list
 check "chat list shows B" "Pulse B" "$OUT/22-chats-list.xml"
 
+# ---- 8a0. home filter chips (1.7) ----
+check "home filter chip all" "ALL" "$OUT/22-chats-list.xml"
+check "home filter chip unread" "UNREAD" "$OUT/22-chats-list.xml"
+check "home filter chip groups" "GROUPS" "$OUT/22-chats-list.xml"
+tap_text "UNREAD" exact || true
+sleep 2
+dump_ui 22h-unread-filter
+check "home unread filter empty" "No unread chats" "$OUT/22h-unread-filter.xml"
+tap_text "GROUPS" exact || true
+sleep 2
+dump_ui 22h-groups-filter
+check "home groups filter empty" "No group chats yet" "$OUT/22h-groups-filter.xml"
+tap_text "ALL" exact || true
+sleep 2
+dump_ui 22h-all-filter
+check "home all filter shows B" "Pulse B" "$OUT/22h-all-filter.xml"
+
 # ---- 8a1. broadcast (1.6) ----
 tap_text "📣" exact || true
 sleep 2
@@ -594,6 +623,7 @@ if grep -q 'text="1"' "$OUT/22e-markallread.xml" 2>/dev/null; then echo "mark al
 # ---- 8c. unread divider in chat (1.5) ----
 if [ -n "$BChat" ]; then
   curl -s -X POST "$URL/rest/v1/pulse_messages" -H "apikey: $ANON" -H "Authorization: Bearer $TB" -H "Content-Type: application/json" -d "{\"chat_id\":\"$BChat\",\"sender_id\":\"$IB\",\"kind\":\"text\",\"body\":\"fresh unread line\"}" > /dev/null
+  curl -s -X POST "$URL/rest/v1/pulse_messages" -H "apikey: $ANON" -H "Authorization: Bearer $TB" -H "Content-Type: application/json" -d "{\"chat_id\":\"$BChat\",\"sender_id\":\"$IB\",\"kind\":\"text\",\"body\":\"check https://pulse.app link\"}" > /dev/null
   sleep 13
   tap_text "Pulse B" exact || true
   sleep 4
@@ -601,6 +631,30 @@ if [ -n "$BChat" ]; then
   dump_ui 22f-unread-divider
   check "unread divider shown" "UNREAD MESSAGES" "$OUT/22f-unread-divider.xml"
   check "unread message visible" "fresh unread line" "$OUT/22f-unread-divider.xml"
+  # ---- 8c2. in-chat search filters (1.7) ----
+  tap_text "🔍" exact || true
+  sleep 2
+  dump_ui 22h-search-open
+  check "search filter chip text" "TEXT" "$OUT/22h-search-open.xml"
+  check "search filter chip media" "MEDIA" "$OUT/22h-search-open.xml"
+  check "search filter chip links" "LINKS" "$OUT/22h-search-open.xml"
+  tap_text "Search in chat" exact || true
+  sleep 1; adb shell input text "pulse.app" || true; sleep 1; kb_off
+  sleep 2
+  dump_ui 22h-search-all
+  check "search query finds link" "1 match" "$OUT/22h-search-all.xml"
+  tap_text "MEDIA" exact || true
+  sleep 2
+  dump_ui 22h-search-media
+  check "search media filter empty" "No matches" "$OUT/22h-search-media.xml"
+  tap_text "LINKS" exact || true
+  sleep 2
+  shot 22h-search-links 1
+  dump_ui 22h-search-links
+  check "search links filter finds link" "1 match" "$OUT/22h-search-links.xml"
+  check "search links shows link message" "check https://pulse.app link" "$OUT/22h-search-links.xml"
+  tap_text "🔍" exact || true
+  sleep 1
   tap_text "←" exact || true
   sleep 2
 else
@@ -617,6 +671,7 @@ check "settings blocked row" "BLOCKED USERS" "$OUT/23-settings-chats.xml"
 check "settings text size row" "Text size" "$OUT/23-settings-chats.xml"
 check "settings text size chips" "LARGE" "$OUT/23-settings-chats.xml"
 check "settings delete account row" "DELETE ACCOUNT" "$OUT/23-settings-chats.xml"
+check "settings reminders row" "REMINDERS & SCHEDULED" "$OUT/23-settings-chats.xml"
 tap_text "STARRED MESSAGES" exact || true
 sleep 4
 shot 24-starred 1
@@ -631,10 +686,25 @@ dump_ui 25-blocked
 check "blocked screen empty" "No one is blocked" "$OUT/25-blocked.xml"
 tap_text "←" exact || true
 sleep 2
+# ---- 9b. reminders & scheduled screen (1.7) ----
+scroll_down; scroll_down; sleep 1
+tap_text "REMINDERS & SCHEDULED" exact || true
+sleep 2
+shot 25b-reminders 1
+dump_ui 25b-reminders
+check "reminders screen header" "REMINDERS & SCHEDULED" "$OUT/25b-reminders.xml"
+check "reminders screen shows message" "Hey B from Ace" "$OUT/25b-reminders.xml"
+check "reminders screen cancel button" "CANCEL" "$OUT/25b-reminders.xml"
+tap_text "CANCEL" exact || true
+sleep 2
+dump_ui 25c-reminders-empty
+check "reminders cancelled empty" "Nothing scheduled" "$OUT/25c-reminders-empty.xml"
+tap_text "←" exact || true
+sleep 2
 scroll_down; scroll_down; scroll_down; scroll_down; scroll_down; scroll_down; scroll_down; scroll_down; sleep 1
 dump_ui 26-settings-bottom
 check "settings restore backup button" "RESTORE BACKUP" "$OUT/26-settings-bottom.xml"
-check "settings version 1.6" "PULSE v1.6" "$OUT/26-settings-bottom.xml"
+check "settings version 1.7" "PULSE v1.7" "$OUT/26-settings-bottom.xml"
 
 # ---- API: delete account removes the login ----
 UC="pulsedel${RUN}"; PC="pulsepass123"

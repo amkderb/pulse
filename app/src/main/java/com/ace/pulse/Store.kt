@@ -30,6 +30,7 @@ sealed class Nav {
     object NewGroup : Nav()
     object Starred : Nav()
     object Blocked : Nav()
+    object Reminders : Nav()
 }
 
 data class ScheduledMsg(val id: String, val chatId: String, val body: String, val at: Long, val replyTo: String? = null)
