@@ -1,0 +1,700 @@
+package com.ace.pulse
+
+import android.os.Handler
+import android.os.Looper
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.util.UUID
+
+sealed class Nav {
+    object Home : Nav()
+    data class Chat(val id: String) : Nav()
+    data class ChatInfo(val id: String) : Nav()
+    data class StatusView(val userId: String) : Nav()
+    object NewGroup : Nav()
+}
+
+object Store {
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private val main = Handler(Looper.getMainLooper())
+    val realtime = Realtime()
+
+    var loggedIn by mutableStateOf(SB.loggedIn)
+    var started = false
+    var tab by mutableStateOf(0)
+    var nav by mutableStateOf<Nav>(Nav.Home)
+    var me by mutableStateOf<MeProfile?>(null)
+    val chats = mutableStateListOf<Chat>()
+    val statuses = mutableStateListOf<StatusItem>()
+    val users = mutableStateMapOf<String, User>()
+    val online = mutableStateMapOf<String, Boolean>()
+    val typing = mutableStateMapOf<String, TypingInfo>()
+    var openChatId by mutableStateOf<String?>(null)
+    val openMessages = mutableStateListOf<Message>()
+    var loadingChat by mutableStateOf(false)
+    val unlocked = mutableStateMapOf<String, Boolean>()
+    var locked by mutableStateOf(false)
+    var rtConnected by mutableStateOf(false)
+    var pendingOpenChat: String? = null
+    var busy by mutableStateOf(false)
+
+    private var pollJob: Job? = null
+    private var chatsJob: Job? = null
+    private var statusJob: Job? = null
+
+    val prefs get() = SB.prefs
+    val appLockOn: Boolean get() = prefs.getBoolean("app_lock", false)
+    val appPinHash: String? get() = prefs.getString("app_pin", null)
+
+    fun onLoggedIn() {
+        locked = appLockOn
+        nav = Nav.Home
+        tab = 0
+        loggedIn = true
+        boot()
+    }
+
+    fun boot() {
+        if (!SB.loggedIn) return
+        if (started) return
+        started = true
+        realtime.start()
+        scope.launch {
+            refreshAll()
+            loadStatuses()
+            withContext(Dispatchers.IO) { SB.touch() }
+        }
+        startPolling()
+        PulseService.start(SB.appCtx)
+    }
+
+    fun ensureBackground() {
+        if (!SB.loggedIn) return
+        if (!started) {
+            started = true
+            realtime.start()
+            startPolling()
+        }
+        scope.launch {
+            refreshAll()
+            loadStatuses()
+        }
+    }
+
+    private fun startPolling() {
+        if (pollJob?.isActive == true) return
+        pollJob = scope.launch {
+            while (isActive && SB.loggedIn) {
+                delay(10000)
+                try {
+                    withContext(Dispatchers.IO) { SB.touch() }
+                    refreshAll()
+                    openChatId?.let { loadOpen(it, true) }
+                    ensureBackgroundTick()
+                } catch (_: Exception) {
+                }
+            }
+        }
+    }
+
+    private fun ensureBackgroundTick() {
+        // respond to typing timeouts even without recomposition
+        val now = System.currentTimeMillis()
+        val stale = typing.filterValues { now - it.at > 6000 }.keys.toList()
+        for (k in stale) typing.remove(k)
+    }
+
+    fun onLoggedOut() {
+        started = false
+        realtime.stop()
+        pollJob?.cancel()
+        pollJob = null
+        PulseService.stop(SB.appCtx)
+        chats.clear()
+        statuses.clear()
+        openMessages.clear()
+        users.clear()
+        online.clear()
+        typing.clear()
+        unlocked.clear()
+        openChatId = null
+        me = null
+        locked = false
+        rtConnected = false
+        nav = Nav.Home
+        tab = 0
+        SB.clearSession()
+        loggedIn = false
+    }
+
+    suspend fun refreshAll() {
+        if (!SB.loggedIn) return
+        try {
+            val p = withContext(Dispatchers.IO) { SB.loadProfile() }
+            if (p != null) me = p
+            val list = withContext(Dispatchers.IO) { SB.chatList() }
+            chats.clear()
+            chats.addAll(list)
+            for (c in list) {
+                for (m in c.members) {
+                    val existing = users[m.id]
+                    users[m.id] = m.copy(isContact = true, blockedByMe = existing?.blockedByMe ?: m.blockedByMe)
+                }
+            }
+            val my = me
+            if (my != null) {
+                val self = users[SB.uid]
+                if (self != null) users[SB.uid!!] = self.copy(displayName = my.displayName, avatarPath = my.avatarPath, username = my.username)
+            }
+            val needDeliver = list.filter { it.unread > 0 && it.lastMessage?.senderId != SB.uid }.map { it.id }
+            if (needDeliver.isNotEmpty()) {
+                withContext(Dispatchers.IO) {
+                    for (cid in needDeliver) {
+                        try {
+                            SB.markDelivered(cid)
+                        } catch (_: Exception) {
+                        }
+                    }
+                }
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    fun refreshChatsSoon() {
+        if (chatsJob?.isActive == true) return
+        chatsJob = scope.launch {
+            delay(450)
+            refreshChats()
+        }
+    }
+
+    suspend fun refreshChats() {
+        if (!SB.loggedIn) return
+        try {
+            val list = withContext(Dispatchers.IO) { SB.chatList() }
+            chats.clear()
+            chats.addAll(list)
+            for (c in list) for (m in c.members) users[m.id] = m.copy(isContact = true, blockedByMe = users[m.id]?.blockedByMe ?: m.blockedByMe)
+            val my = me
+            if (my != null) {
+                val self = users[SB.uid]
+                if (self != null) users[SB.uid!!] = self.copy(displayName = my.displayName, avatarPath = my.avatarPath, username = my.username)
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    suspend fun loadStatuses() {
+        if (!SB.loggedIn) return
+        try {
+            val list = withContext(Dispatchers.IO) { SB.loadStatuses() }
+            statuses.clear()
+            statuses.addAll(list)
+            val missing = list.map { it.userId }.distinct().filter { !users.containsKey(it) }
+            if (missing.isNotEmpty()) {
+                val us = withContext(Dispatchers.IO) { SB.usersByIds(missing) }
+                for (u in us) users[u.id] = u
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    fun refreshStatusesSoon() {
+        if (statusJob?.isActive == true) return
+        statusJob = scope.launch {
+            delay(400)
+            loadStatuses()
+        }
+    }
+
+    fun openChat(id: String) {
+        openChatId = id
+        nav = Nav.Chat(id)
+        openMessages.clear()
+        loadingChat = true
+        scope.launch {
+            loadOpen(id, false)
+            markRead(id)
+        }
+    }
+
+    suspend fun loadOpen(id: String, silent: Boolean) {
+        try {
+            val list = withContext(Dispatchers.IO) { SB.loadMessages(id) }
+            if (openChatId == id) {
+                openMessages.clear()
+                openMessages.addAll(list)
+                loadingChat = false
+            }
+        } catch (e: Exception) {
+            loadingChat = false
+            if (!silent) toast(SB.appCtx, e.message ?: "Could not load messages")
+        }
+    }
+
+    fun closeChat() {
+        openChatId = null
+        nav = Nav.Home
+        refreshChatsSoon()
+    }
+
+    fun markRead(chatId: String) {
+        val idx = chats.indexOfFirst { it.id == chatId }
+        if (idx >= 0) chats[idx] = chats[idx].copy(unread = 0, lastReadAt = nowIso())
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) { SB.markRead(chatId) }
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    fun send(
+        chatId: String,
+        kind: String,
+        body: String,
+        mediaPath: String? = null,
+        mime: String? = null,
+        fileName: String? = null,
+        size: Long = 0,
+        durMs: Int = 0,
+        waveform: String? = null,
+        replyTo: String? = null,
+        forwarded: Boolean = false,
+        onDone: (String?) -> Unit = {}
+    ) {
+        scope.launch {
+            try {
+                val m = withContext(Dispatchers.IO) {
+                    SB.sendMessage(chatId, kind, body, mediaPath, mime, fileName, size, durMs, waveform, replyTo, forwarded, UUID.randomUUID().toString())
+                }
+                if (openChatId == chatId && openMessages.none { it.id == m.id }) openMessages.add(m)
+                refreshChatsSoon()
+                onDone(null)
+            } catch (e: Exception) {
+                onDone(e.message ?: "Not sent")
+            }
+        }
+    }
+
+    fun sendMedia(
+        chatId: String,
+        kind: String,
+        bytes: ByteArray,
+        mime: String,
+        name: String,
+        durMs: Int = 0,
+        waveform: String? = null,
+        replyTo: String? = null,
+        onDone: (String?) -> Unit = {}
+    ) {
+        scope.launch {
+            try {
+                val path = withContext(Dispatchers.IO) {
+                    val safe = name.replace("[^A-Za-z0-9._-]".toRegex(), "_").take(60).ifBlank { "file" }
+                    val p = "chats/$chatId/${UUID.randomUUID()}_$safe"
+                    SB.upload(p, bytes, mime)
+                    p
+                }
+                send(chatId, kind, "", onDone = onDone, mediaPath = path, mime = mime, fileName = name, size = bytes.size.toLong(), durMs = durMs, waveform = waveform, replyTo = replyTo)
+            } catch (e: Exception) {
+                onDone(e.message ?: "Upload failed")
+            }
+        }
+    }
+
+    fun forward(messageId: String, targetChatId: String, onDone: (String?) -> Unit = {}) {
+        val msg = openMessages.firstOrNull { it.id == messageId }
+        if (msg == null) {
+            onDone("Message not found")
+            return
+        }
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    var path = msg.mediaPath
+                    if (path != null && msg.kind != "gif") {
+                        val bytes = SB.download(path)
+                        val name = msg.mediaName ?: "file"
+                        val newPath = "chats/$targetChatId/${UUID.randomUUID()}_$name"
+                        SB.upload(newPath, bytes, msg.mediaMime ?: "application/octet-stream")
+                        path = newPath
+                    }
+                    SB.sendMessage(targetChatId, msg.kind, msg.body, path, msg.mediaMime, msg.mediaName, msg.mediaSize, msg.mediaDurationMs, msg.mediaWaveform, null, true, UUID.randomUUID().toString())
+                }
+                refreshChatsSoon()
+                toast(SB.appCtx, "Forwarded")
+                onDone(null)
+            } catch (e: Exception) {
+                onDone(e.message ?: "Forward failed")
+            }
+        }
+    }
+
+    fun deleteMessage(chatId: String, msg: Message, forAll: Boolean) {
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    if (forAll) SB.deleteForAll(msg.id) else SB.deleteForMe(msg.id)
+                }
+                if (openChatId == chatId) {
+                    if (forAll) {
+                        val idx = openMessages.indexOfFirst { it.id == msg.id }
+                        if (idx >= 0) openMessages[idx] = openMessages[idx].copy(deletedForAll = true, body = "", mediaPath = null, mediaName = null)
+                    } else {
+                        openMessages.removeAll { it.id == msg.id }
+                    }
+                }
+                refreshChatsSoon()
+            } catch (e: Exception) {
+                toast(SB.appCtx, e.message ?: "Delete failed")
+            }
+        }
+    }
+
+    fun editMessage(chatId: String, id: String, body: String) {
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) { SB.editMessage(id, body) }
+                if (openChatId == chatId) {
+                    val idx = openMessages.indexOfFirst { it.id == id }
+                    if (idx >= 0) openMessages[idx] = openMessages[idx].copy(body = body, editedAt = nowIso())
+                }
+                refreshChatsSoon()
+            } catch (e: Exception) {
+                toast(SB.appCtx, e.message ?: "Edit failed")
+            }
+        }
+    }
+
+    fun react(chatId: String, msg: Message, emoji: String) {
+        val mine = msg.reactions.any { it.userId == SB.uid && it.emoji == emoji }
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) { SB.setReaction(msg.id, emoji, mine) }
+                if (openChatId == chatId) {
+                    val idx = openMessages.indexOfFirst { it.id == msg.id }
+                    if (idx >= 0) {
+                        val cur = openMessages[idx]
+                        val list = cur.reactions.filterNot { it.userId == SB.uid }.toMutableList()
+                        if (!mine) list.add(Reaction(cur.id, SB.uid ?: "", emoji))
+                        openMessages[idx] = cur.copy(reactions = list)
+                    }
+                }
+            } catch (e: Exception) {
+                toast(SB.appCtx, e.message ?: "Reaction failed")
+            }
+        }
+    }
+
+    fun star(chatId: String, msg: Message) {
+        val on = !msg.starred
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) { SB.toggleStar(msg.id, on) }
+                if (openChatId == chatId) {
+                    val idx = openMessages.indexOfFirst { it.id == msg.id }
+                    if (idx >= 0) openMessages[idx] = openMessages[idx].copy(starred = on)
+                }
+            } catch (e: Exception) {
+                toast(SB.appCtx, e.message ?: "Star failed")
+            }
+        }
+    }
+
+    fun updateChat(chatId: String, f: (Chat) -> Chat) {
+        val idx = chats.indexOfFirst { it.id == chatId }
+        if (idx >= 0) chats[idx] = f(chats[idx])
+    }
+
+    fun patchSettings(chatId: String, fields: JSONObject, after: () -> Unit = {}) {
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) { SB.patchSettings(chatId, fields) }
+                refreshChatsSoon()
+                after()
+            } catch (e: Exception) {
+                toast(SB.appCtx, e.message ?: "Could not save")
+            }
+        }
+    }
+
+    fun patchChat(chatId: String, fields: JSONObject, after: () -> Unit = {}) {
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) { SB.patchChat(chatId, fields) }
+                refreshChatsSoon()
+                after()
+            } catch (e: Exception) {
+                toast(SB.appCtx, e.message ?: "Could not save")
+            }
+        }
+    }
+
+    fun startDmAndOpen(userId: String) {
+        scope.launch {
+            try {
+                val cid = withContext(Dispatchers.IO) { SB.startDm(userId) }
+                refreshChats()
+                openChat(cid)
+            } catch (e: Exception) {
+                toast(SB.appCtx, e.message ?: "Could not start chat")
+            }
+        }
+    }
+
+    fun createGroupAndOpen(name: String, ids: List<String>) {
+        scope.launch {
+            try {
+                val cid = withContext(Dispatchers.IO) { SB.createGroup(name, ids) }
+                refreshChats()
+                openChat(cid)
+            } catch (e: Exception) {
+                toast(SB.appCtx, e.message ?: "Could not create group")
+            }
+        }
+    }
+
+    fun uploadAvatar(bytes: ByteArray, mime: String, onDone: (String?) -> Unit = {}) {
+        scope.launch {
+            try {
+                val path = withContext(Dispatchers.IO) { SB.uploadAvatar(bytes, mime) }
+                me = me?.copy(avatarPath = path)
+                refreshChatsSoon()
+                onDone(null)
+            } catch (e: Exception) {
+                onDone(e.message ?: "Upload failed")
+            }
+        }
+    }
+
+    fun updateProfile(fields: JSONObject, onDone: (String?) -> Unit = {}) {
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) { SB.updateProfile(fields) }
+                me = me?.let { m ->
+                    m.copy(
+                        displayName = fields.optString("display_name", m.displayName),
+                        bio = fields.optString("bio", m.bio),
+                        privacyLastSeen = fields.optString("privacy_last_seen", m.privacyLastSeen),
+                        privacyReceipts = fields.optString("privacy_receipts", m.privacyReceipts),
+                        privacyAvatar = fields.optString("privacy_avatar", m.privacyAvatar),
+                        notifications = fields.optBoolean("notifications", m.notifications)
+                    )
+                }
+                onDone(null)
+            } catch (e: Exception) {
+                onDone(e.message ?: "Could not save")
+            }
+        }
+    }
+
+    fun exportBackup(onDone: (String?, String?) -> Unit) {
+        scope.launch {
+            try {
+                val path = withContext(Dispatchers.IO) {
+                    val root = JSONObject()
+                    root.put("exported_at", nowIso())
+                    root.put("username", SB.username)
+                    root.put("display_name", me?.displayName ?: SB.displayName)
+                    val arr = JSONArray()
+                    for (c in chats.take(30)) {
+                        val co = JSONObject()
+                        co.put("id", c.id)
+                        co.put("kind", c.kind)
+                        co.put("name", c.title(SB.uid))
+                        val msgs = JSONArray()
+                        val list = try {
+                            SB.loadMessages(c.id)
+                        } catch (_: Exception) {
+                            emptyList()
+                        }
+                        for (m in list.takeLast(200)) {
+                            val mo = JSONObject()
+                            mo.put("from", if (m.senderId == SB.uid) "me" else m.senderId)
+                            mo.put("kind", m.kind)
+                            mo.put("body", m.body)
+                            mo.put("created_at", m.createdAt)
+                            msgs.put(mo)
+                        }
+                        co.put("messages", msgs)
+                        arr.put(co)
+                    }
+                    root.put("chats", arr)
+                    val dir = File(SB.appCtx.getExternalFilesDir(null), "backup")
+                    dir.mkdirs()
+                    val f = File(dir, "pulse-backup-${System.currentTimeMillis()}.json")
+                    f.writeText(root.toString(2))
+                    f.absolutePath
+                }
+                onDone(path, null)
+            } catch (e: Exception) {
+                onDone(null, e.message ?: "Backup failed")
+            }
+        }
+    }
+
+    // ---------- realtime events ----------
+    fun onRealtimeConnected() {
+        rtConnected = true
+        scope.launch {
+            refreshAll()
+            loadStatuses()
+        }
+    }
+
+    fun onDbEvent(payload: JSONObject) {
+        val data = payload.optJSONObject("data") ?: return
+        val table = data.optString("table")
+        val type = data.optString("type").ifEmpty { data.optString("eventType") }
+        val rec = data.optJSONObject("record") ?: data.optJSONObject("new")
+        val old = data.optJSONObject("old_record") ?: data.optJSONObject("old")
+        main.post {
+            when (table) {
+                "pulse_messages" -> {
+                    if (type == "INSERT" && rec != null) {
+                        val m = parseMessage(rec)
+                        if (m.chatId == openChatId && openMessages.none { it.id == m.id }) {
+                            openMessages.add(m)
+                            if (m.senderId != SB.uid) markRead(m.chatId)
+                        }
+                        if (m.senderId != SB.uid) maybeNotify(m)
+                        refreshChatsSoon()
+                    } else if (type == "UPDATE" && rec != null) {
+                        val m = parseMessage(rec)
+                        if (m.chatId == openChatId) {
+                            val idx = openMessages.indexOfFirst { it.id == m.id }
+                            if (idx >= 0) openMessages[idx] = m.copy(reactions = openMessages[idx].reactions, starred = openMessages[idx].starred)
+                        }
+                        refreshChatsSoon()
+                    } else if (type == "DELETE" && old != null) {
+                        val mid = old.s("id")
+                        if (old.s("chat_id") == openChatId) openMessages.removeAll { it.id == mid }
+                        refreshChatsSoon()
+                    }
+                }
+                "pulse_message_reactions" -> {
+                    val row = if (type == "DELETE") old else rec
+                    if (row != null) {
+                        val mid = row.s("message_id")
+                        if (mid.isNotEmpty()) {
+                            val idx = openMessages.indexOfFirst { it.id == mid }
+                            if (idx >= 0) {
+                                val cur = openMessages[idx]
+                                val list = cur.reactions.filterNot { it.userId == row.s("user_id") }.toMutableList()
+                                if (type != "DELETE") list.add(Reaction(mid, row.s("user_id"), row.s("emoji")))
+                                openMessages[idx] = cur.copy(reactions = list)
+                            }
+                        }
+                    }
+                }
+                "pulse_chat_members", "pulse_chats", "pulse_chat_settings" -> refreshChatsSoon()
+                "pulse_statuses" -> refreshStatusesSoon()
+                "pulse_message_deletions" -> {
+                    val row = if (type == "DELETE") old else rec
+                    if (row != null && row.s("user_id") == SB.uid) openMessages.removeAll { it.id == row.s("message_id") }
+                }
+            }
+        }
+    }
+
+    fun onBroadcast(payload: JSONObject) {
+        val ev = payload.optString("event")
+        val inner = payload.optJSONObject("payload") ?: return
+        if (ev == "typing" || payload.optString("type") == "typing") {
+            val cid = inner.s("chat_id")
+            val uid = inner.s("user_id")
+            if (cid.isNotEmpty() && uid != SB.uid) {
+                main.post { typing[cid] = TypingInfo(inner.s("name"), System.currentTimeMillis()) }
+            }
+        }
+    }
+
+    fun onPresence(state: JSONObject?, diff: JSONObject?) {
+        main.post {
+            if (state != null) {
+                online.clear()
+                val keys = state.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    if (k != "metas" && k.length > 8) online[k] = true
+                }
+            }
+            if (diff != null) {
+                diff.optJSONObject("joins")?.let { j ->
+                    val keys = j.keys()
+                    while (keys.hasNext()) {
+                        val k = keys.next()
+                        if (k.length > 8) online[k] = true
+                    }
+                }
+                diff.optJSONObject("leaves")?.let { l ->
+                    val keys = l.keys()
+                    while (keys.hasNext()) {
+                        val k = keys.next()
+                        if (k.length > 8) online.remove(k) ?: run { online[k] = false }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun maybeNotify(m: Message) {
+        if (m.senderId == SB.uid) return
+        if (me?.notifications == false) return
+        val chat = chats.firstOrNull { it.id == m.chatId } ?: return
+        if (chat.muted) return
+        if (openChatId == m.chatId) return
+        if (chat.locked && unlocked[chat.id] != true) return
+        val sender = users[m.senderId]?.name() ?: "New message"
+        val preview = when {
+            m.deletedForAll -> "This message was deleted"
+            m.kind == "image" -> "Photo"
+            m.kind == "voice" -> "Voice note"
+            m.kind == "file" -> m.mediaName ?: "File"
+            m.kind == "sticker" -> "Sticker"
+            m.kind == "gif" -> "GIF"
+            else -> m.body
+        }
+        Notify.message(SB.appCtx, m.chatId, if (chat.kind == "group") chat.name + ": " + sender else sender, preview)
+    }
+
+    // ---------- lock helpers ----------
+    fun unlock(pin: String): Boolean {
+        if (pinHash(pin) == appPinHash) {
+            locked = false
+            return true
+        }
+        return false
+    }
+
+    fun setAppLock(pin: String?) {
+        if (pin == null) prefs.edit().putBoolean("app_lock", false).remove("app_pin").apply()
+        else prefs.edit().putBoolean("app_lock", true).putString("app_pin", pinHash(pin)).apply()
+        locked = false
+    }
+
+    fun onAppResume() {
+        if (loggedIn && appLockOn) locked = true
+    }
+
+    fun chatPinOk(chat: Chat, pin: String): Boolean {
+        val h = chat.pinHash ?: return false
+        return h == pinHash(pin)
+    }
+}
