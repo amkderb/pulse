@@ -39,7 +39,6 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import coil.ImageLoader
 import coil.ImageLoaderFactory
-import coil.gif.GifDecoder
 
 class PulseApp : Application(), ImageLoaderFactory {
     override fun onCreate() {
@@ -49,7 +48,6 @@ class PulseApp : Application(), ImageLoaderFactory {
 
     override fun newImageLoader(): ImageLoader = ImageLoader.Builder(this)
         .okHttpClient { SB.mediaHttp }
-        .components { add(GifDecoder.Factory()) }
         .crossfade(true)
         .build()
 }
