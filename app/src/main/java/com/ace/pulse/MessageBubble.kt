@@ -40,8 +40,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -72,25 +74,67 @@ fun formatDur(ms: Int): String {
     return "%d:%02d".format(s / 60, s % 60)
 }
 
+fun isEmojiOnly(text: String): Boolean {
+    val t = text.trim()
+    if (t.isEmpty() || t.length > 12) return false
+    var count = 0
+    var i = 0
+    while (i < t.length) {
+        val cp = t.codePointAt(i)
+        if (cp == 0x20 || cp == 0x200D || cp == 0xFE0F) { i += Character.charCount(cp); continue }
+        if (cp < 0x80) return false
+        if (Character.isLetterOrDigit(cp)) return false
+        count++
+        i += Character.charCount(cp)
+    }
+    return count in 1..6
+}
+
 fun highlightMentions(text: String): AnnotatedString {
     val my = SB.username.lowercase()
     return buildAnnotatedString {
+        fun plain(s: String) {
+            var i = 0
+            while (i < s.length) {
+                if (s[i] == '@') {
+                    var j = i + 1
+                    while (j < s.length && (s[j].isLetterOrDigit() || s[j] == '_')) j++
+                    val token = s.substring(i, j)
+                    if (token.length > 1) {
+                        val isMe = token.substring(1).equals(my, ignoreCase = true) || token.equals("@all", ignoreCase = true)
+                        pushStyle(SpanStyle(color = if (isMe) C.Gold else C.Mint, fontWeight = FontWeight.Bold))
+                        append(token)
+                        pop()
+                        i = j
+                        continue
+                    }
+                }
+                append(s[i])
+                i++
+            }
+        }
         var i = 0
         while (i < text.length) {
-            if (text[i] == '@') {
-                var j = i + 1
-                while (j < text.length && (text[j].isLetterOrDigit() || text[j] == '_')) j++
-                val token = text.substring(i, j)
-                if (token.length > 1) {
-                    val isMe = token.substring(1).equals(my, ignoreCase = true) || token.equals("@all", ignoreCase = true)
-                    pushStyle(SpanStyle(color = if (isMe) C.Gold else C.Mint, fontWeight = FontWeight.Bold))
-                    append(token)
+            val ch = text[i]
+            if (ch == '*' || ch == '_' || ch == '~' || ch == '`') {
+                val close = text.indexOf(ch, i + 1)
+                if (close > i + 1 && (ch == '`' || !text.substring(i + 1, close).contains('\n'))) {
+                    val inner = text.substring(i + 1, close)
+                    pushStyle(
+                        when (ch) {
+                            '*' -> SpanStyle(fontWeight = FontWeight.Bold)
+                            '_' -> SpanStyle(fontStyle = FontStyle.Italic)
+                            '~' -> SpanStyle(textDecoration = TextDecoration.LineThrough)
+                            else -> SpanStyle(fontFamily = FontFamily.Monospace, color = C.Mint)
+                        }
+                    )
+                    plain(inner)
                     pop()
-                    i = j
+                    i = close + 1
                     continue
                 }
             }
-            append(text[i])
+            plain(ch.toString())
             i++
         }
     }
@@ -149,7 +193,10 @@ fun MessageRow(msg: Message, chat: Chat, isGroup: Boolean, replyMsg: Message?, o
                     "voice" -> VoicePlayer(msg)
                     "sticker" -> Text(msg.body, fontSize = 54.sp)
                     "poll" -> PollBlock(msg, mine)
-                    else -> if (msg.deletedForAll) DeletedText() else if (msg.body.contains("@")) Text(highlightMentions(msg.body), color = C.Text, fontSize = 15.sp) else Text(msg.body, color = C.Text, fontSize = 15.sp)
+                    else -> if (msg.deletedForAll) DeletedText()
+                    else if (isEmojiOnly(msg.body)) Text(msg.body, fontSize = 40.sp, modifier = Modifier.padding(vertical = 2.dp))
+                    else if (msg.body.any { it == '@' || it == '*' || it == '_' || it == '~' || it == '`' }) Text(highlightMentions(msg.body), color = C.Text, fontSize = 15.sp)
+                    else Text(msg.body, color = C.Text, fontSize = 15.sp)
                 }
                 Row(Modifier.align(Alignment.End).padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (msg.starred) Text("★ ", color = if (mine && msg.kind != "sticker") C.Ink else C.Gold, fontSize = 10.sp)

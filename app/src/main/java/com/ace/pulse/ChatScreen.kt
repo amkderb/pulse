@@ -42,10 +42,12 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -91,6 +93,8 @@ fun ChatScreen(chatId: String) {
     val other = chat.other(myId)
     val isGroup = chat.kind == "group"
     val listState = rememberLazyListState()
+    val jumpScope = rememberCoroutineScope()
+    val atEnd by remember { derivedStateOf { !listState.canScrollForward } }
 
     var input by remember(chatId) { mutableStateOf(Store.drafts[chatId] ?: "") }
     var replying by remember { mutableStateOf<Message?>(null) }
@@ -381,6 +385,14 @@ fun ChatScreen(chatId: String) {
                         }
                     }
                 }
+            }
+            if (msgs.isNotEmpty() && !atEnd) {
+                Box(
+                    Modifier.align(Alignment.BottomEnd).padding(12.dp).size(40.dp).clip(CircleShape).background(C.Card).clickable {
+                        jumpScope.launch { try { listState.animateScrollToItem(msgs.size - 1) } catch (_: Exception) {} }
+                    },
+                    contentAlignment = Alignment.Center
+                ) { Text("↓", color = C.Text, fontSize = 18.sp, fontWeight = FontWeight.Bold) }
             }
         }
 

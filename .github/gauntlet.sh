@@ -301,6 +301,16 @@ if [ -n "$BChat" ]; then
   done
   if [ "$MFOUND" = "YES" ]; then echo "mention tag shown: YES" >> "$OUT/checks.txt"; else echo "mention tag shown: NO" >> "$OUT/checks.txt"; fi
 fi
+if [ -n "$BChat" ]; then
+  curl -s -X POST "$URL/rest/v1/pulse_messages" -H "apikey: $ANON" -H "Authorization: Bearer $TB" -H "Content-Type: application/json" -d "{\"chat_id\":\"$BChat\",\"sender_id\":\"$IB\",\"kind\":\"text\",\"body\":\"This is *bold* and _italic_\"}" > /dev/null
+  RFOUND="NO"
+  for _i in $(seq 1 8); do
+    sleep 1
+    dump_ui 07c-format
+    if grep -qF "This is bold and italic" "$OUT/07c-format.xml" 2>/dev/null; then RFOUND="YES"; break; fi
+  done
+  if [ "$RFOUND" = "YES" ]; then echo "rich text formatting: YES" >> "$OUT/checks.txt"; else echo "rich text formatting: NO" >> "$OUT/checks.txt"; fi
+fi
 shot 07-live-msg 1
 
 # ---- 5. reply from the app, B receives it ----
@@ -546,7 +556,7 @@ tap_text "←" exact || true
 sleep 2
 scroll_down; scroll_down; scroll_down; scroll_down; scroll_down; scroll_down; scroll_down; scroll_down; sleep 1
 dump_ui 26-settings-bottom
-check "settings version 1.3" "PULSE v1.3" "$OUT/26-settings-bottom.xml"
+check "settings version 1.4" "PULSE v1.4" "$OUT/26-settings-bottom.xml"
 
 # ---- API: delete account removes the login ----
 UC="pulsedel${RUN}"; PC="pulsepass123"
