@@ -59,7 +59,8 @@ fun HomeScreen() {
     LaunchedEffect(Unit) {
         if (Build.VERSION.SDK_INT >= 33) {
             val ok = ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
-            if (!ok) {
+            if (!ok && !SB.prefs.getBoolean("notif_asked", false)) {
+                SB.prefs.edit().putBoolean("notif_asked", true).apply()
                 try {
                     permLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                 } catch (_: Exception) {

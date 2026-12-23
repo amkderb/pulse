@@ -141,6 +141,12 @@ fun openUrl(ctx: Context, url: String) {
     }
 }
 
+fun mentionsMe(body: String): Boolean {
+    val u = SB.username
+    if (u.isBlank()) return false
+    return Regex("(?i)@" + Regex.escape(u) + "(?![A-Za-z0-9_])").containsMatchIn(body)
+}
+
 fun avatarColor(seed: String): Color {
     val palette = listOf(C.Emerald, C.Gold, C.Blue, C.Rose, C.Violet, C.Cyan, Color(0xFFF97316), Color(0xFF84CC16))
     var h = 0

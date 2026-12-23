@@ -169,6 +169,16 @@ scroll_to() {
   done
   return 1
 }
+scroll_find() {
+  local want="$1" out="$2" tries="${3:-6}"
+  for _j in $(seq 1 "$tries"); do
+    dump_ui "$out"
+    if grep -qF -- "$want" "$OUT/$out.xml" 2>/dev/null; then return 0; fi
+    adb shell input swipe $((W / 2)) $((H * 62 / 100)) $((W / 2)) $((H * 45 / 100)) 300 || true
+    sleep 1
+  done
+  return 1
+}
 
 # ---- account B prepared via API (channel 2) ----
 RUN=$(date +%s | tail -c 5)
@@ -231,6 +241,7 @@ sleep 2
 dump_ui 04-people
 check "people header" "PEOPLE" "$OUT/04-people.xml"
 check "people find card" "Find your friends" "$OUT/04-people.xml"
+check "people join group card" "Join a group" "$OUT/04-people.xml"
 tap_text "Search @username or name" exact || true
 sleep 1; adb shell input text "$UB" || true; sleep 1; kb_off
 sleep 3
@@ -274,6 +285,16 @@ if [ -n "$BChat" ]; then
 else
   echo "B message arrives live in chat: NO (no chat found for B)" >> "$OUT/checks.txt"
 fi
+if [ -n "$BChat" ]; then
+  curl -s -X POST "$URL/rest/v1/pulse_messages" -H "apikey: $ANON" -H "Authorization: Bearer $TB" -H "Content-Type: application/json" -d "{\"chat_id\":\"$BChat\",\"sender_id\":\"$IB\",\"kind\":\"text\",\"body\":\"@$UA are you there\"}" > /dev/null
+  MFOUND="NO"
+  for _i in $(seq 1 8); do
+    sleep 1
+    dump_ui 07b-mention
+    if grep -qF "MENTIONED YOU" "$OUT/07b-mention.xml" 2>/dev/null; then MFOUND="YES"; break; fi
+  done
+  if [ "$MFOUND" = "YES" ]; then echo "mention tag shown: YES" >> "$OUT/checks.txt"; else echo "mention tag shown: NO" >> "$OUT/checks.txt"; fi
+fi
 shot 07-live-msg 1
 
 # ---- 5. reply from the app, B receives it ----
@@ -302,15 +323,15 @@ tap_text "Poll" exact || true
 sleep 2
 dump_ui 09c-poll-dialog
 check "poll dialog" "New poll" "$OUT/09c-poll-dialog.xml"
-tap_text "Question" exact || true; sleep 1; adb shell input text "Best%sport" || true; sleep 1; kb_off
-tap_text "Option 1" exact || true; sleep 1; adb shell input text "Football" || true; sleep 1; kb_off
-tap_text "Option 2" exact || true; sleep 1; adb shell input text "Tennis" || true; sleep 1; kb_off
+tap_text "Question" exact || true; sleep 2; adb shell input text "BestSport" || true; sleep 1; kb_off
+tap_text "Option 1" exact || true; sleep 2; adb shell input text "Football" || true; sleep 1; kb_off
+tap_text "Option 2" exact || true; sleep 2; adb shell input text "Tennis" || true; sleep 1; kb_off
 shot 09d-poll-filled 1
 tap_reveal "CREATE POLL" 3 || true
 sleep 5
 shot 09e-poll-sent 1
 dump_ui 09e-poll-sent
-check "poll question shown" "Best sport" "$OUT/09e-poll-sent.xml"
+check "poll question shown" "BestSport" "$OUT/09e-poll-sent.xml"
 check "poll option shown" "Football" "$OUT/09e-poll-sent.xml"
 tap_text "Football" exact || true
 sleep 4
@@ -323,6 +344,17 @@ sleep 2
 dump_ui 09g-msg-sheet
 check "message sheet star" "Star" "$OUT/09g-msg-sheet.xml"
 check "message sheet pin" "Pin message" "$OUT/09g-msg-sheet.xml"
+check "message sheet info" "Message info" "$OUT/09g-msg-sheet.xml"
+tap_text "Message info" exact || true
+sleep 2
+dump_ui 09g2-msg-info
+check "msg info dialog" "Message info" "$OUT/09g2-msg-info.xml"
+check "msg info shows member" "Pulse B" "$OUT/09g2-msg-info.xml"
+if grep -qE "Not delivered yet|Delivered|Seen ·" "$OUT/09g2-msg-info.xml" 2>/dev/null; then echo "msg info status line: YES" >> "$OUT/checks.txt"; else echo "msg info status line: NO" >> "$OUT/checks.txt"; fi
+tap_text "CLOSE" exact || true
+sleep 1
+long_press_text "Hey B from Ace" || true
+sleep 2
 tap_text "Pin message" exact || true
 sleep 3
 dump_ui 09h-pinned
@@ -339,6 +371,13 @@ dump_ui 10-menu
 check "chat menu chat info" "Chat info" "$OUT/10-menu.xml"
 check "chat menu lock" "Lock chat" "$OUT/10-menu.xml"
 check "chat menu disappearing" "Disappearing messages" "$OUT/10-menu.xml"
+check "chat menu export" "Export chat" "$OUT/10-menu.xml"
+tap_text "Export chat" exact || true
+sleep 3
+EXF=$(adb shell ls /sdcard/Download/Pulse 2>/dev/null | tr -d '\r' | grep -c '\.txt' || true)
+if [ "${EXF:-0}" -gt 0 ]; then echo "export chat file saved: YES" >> "$OUT/checks.txt"; else echo "export chat file saved: NO" >> "$OUT/checks.txt"; fi
+tap_text "⋮" exact || true
+sleep 2
 tap_text "Lock chat" exact || true
 sleep 2
 dump_ui 11-setpin
@@ -347,7 +386,9 @@ tap_text "PIN" exact || true; sleep 1; adb shell input text "1234" || true; slee
 tap_text "SET PIN" exact || true
 sleep 2
 tap_text "←" exact || true
-sleep 3
+sleep 2
+tap_text "CHATS" exact || true
+sleep 2
 shot 12-locked-list 1
 dump_ui 12-locked-list
 check "locked section" "LOCKED" "$OUT/12-locked-list.xml"
@@ -390,8 +431,7 @@ dump_ui 18-settings
 check "settings title" "SETTINGS" "$OUT/18-settings.xml"
 check "settings username" "@$UA" "$OUT/18-settings.xml"
 check "settings save profile" "SAVE PROFILE" "$OUT/18-settings.xml"
-scroll_down; scroll_down; sleep 1
-dump_ui 18b-settings-security
+scroll_find "App passcode" 18b-settings-security 7 || true
 check "settings app passcode row" "App passcode" "$OUT/18b-settings-security.xml"
 tap_text "SET PASSCODE" exact || true
 sleep 2
@@ -420,7 +460,14 @@ done
 check "unlocked to main" "CHATS" "$OUT/21-unlocked-main.xml"
 
 tap_text "CHATS" exact || true
-sleep 3
+sleep 2
+if ! grep -qF "Pulse B" "$OUT/21-unlocked-main.xml" 2>/dev/null; then
+  tap_text "Locked chat" exact || true
+  sleep 2
+  tap_text "PIN" exact || true; sleep 1; adb shell input text "1234" || true; sleep 1; kb_off
+  tap_text "UNLOCK" exact || true
+  sleep 3
+fi
 shot 22-chats-list 1
 dump_ui 22-chats-list
 check "chat list shows B" "Pulse B" "$OUT/22-chats-list.xml"
@@ -459,7 +506,7 @@ tap_text "←" exact || true
 sleep 2
 scroll_down; scroll_down; scroll_down; scroll_down; scroll_down; scroll_down; scroll_down; scroll_down; sleep 1
 dump_ui 26-settings-bottom
-check "settings version 1.1" "PULSE v1.1" "$OUT/26-settings-bottom.xml"
+check "settings version 1.2" "PULSE v1.2" "$OUT/26-settings-bottom.xml"
 
 # ---- API: delete account removes the login ----
 UC="pulsedel${RUN}"; PC="pulsepass123"

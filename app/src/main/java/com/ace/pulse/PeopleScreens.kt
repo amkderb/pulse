@@ -55,6 +55,8 @@ fun PersonRow(user: User, onClick: () -> Unit) {
 fun PeopleScreen() {
     val ctx = LocalContext.current
     var query by remember { mutableStateOf("") }
+    var joinCode by remember { mutableStateOf("") }
+    var joining by remember { mutableStateOf(false) }
     var results by remember { mutableStateOf(listOf<User>()) }
     var searching by remember { mutableStateOf(false) }
     var err by remember { mutableStateOf<String?>(null) }
@@ -93,6 +95,24 @@ fun PeopleScreen() {
                     Text("Type their @username to find them, then start a chat. Messages and photos sync live between phones through Supabase.", color = C.Muted, fontSize = 13.sp)
                     Spacer(Modifier.size(10.dp))
                     PButton("NEW GROUP", { Store.nav = Nav.NewGroup }, Modifier.fillMaxWidth(), color = C.Card2, textColor = C.Mint)
+                    Spacer(Modifier.size(14.dp))
+                    Text("Join a group", color = C.Text, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                    Spacer(Modifier.size(4.dp))
+                    Text("Got a 6-letter invite code from a group admin? Enter it here.", color = C.Muted, fontSize = 13.sp)
+                    Spacer(Modifier.size(8.dp))
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        PField(joinCode, { joinCode = it.uppercase().filter { ch -> ch.isLetterOrDigit() }.take(6) }, "Group code", Modifier.weight(1f))
+                        Spacer(Modifier.size(8.dp))
+                        PButton(if (joining) "..." else "JOIN", {
+                            if (joinCode.length >= 4 && !joining) {
+                                joining = true
+                                Store.joinGroup(joinCode) { err ->
+                                    joining = false
+                                    if (err != null) toast(ctx, err) else joinCode = ""
+                                }
+                            }
+                        }, Modifier, enabled = joinCode.length >= 4 && !joining)
+                    }
                 }
                 if (contacts.isNotEmpty()) {
                     SectionTitle("PEOPLE YOU CHAT WITH")

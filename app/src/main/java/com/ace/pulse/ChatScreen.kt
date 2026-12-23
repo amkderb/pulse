@@ -12,6 +12,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -111,6 +112,7 @@ fun ChatScreen(chatId: String) {
     var leaveOpen by remember { mutableStateOf(false) }
     var searchOpen by remember { mutableStateOf(false) }
     var pollOpen by remember { mutableStateOf(false) }
+    var infoFor by remember { mutableStateOf<Message?>(null) }
     var searchQ by remember { mutableStateOf("") }
     var imgOpen by remember { mutableStateOf<String?>(null) }
     var lastTyping by remember { mutableStateOf(0L) }
@@ -307,6 +309,10 @@ fun ChatScreen(chatId: String) {
                         menuOpen = false
                         if (chat.locked) removeLockOpen = true else lockOpen = true
                     }
+                    MenuItem("Export chat") {
+                        menuOpen = false
+                        Store.exportChat(chatId) { path, err -> toast(ctx, if (err != null) err else "Saved to " + path) }
+                    }
                     MenuItem("Clear chat") { menuOpen = false; clearOpen = true }
                     if (isGroup) MenuItem("Leave group") { menuOpen = false; leaveOpen = true }
                     else {
@@ -318,6 +324,9 @@ fun ChatScreen(chatId: String) {
         }
         if (searchOpen) {
             PField(searchQ, { searchQ = it }, "Search in chat", Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp))
+            if (searchQ.isNotBlank()) {
+                Text(if (msgs.isEmpty()) "No matches" else "${msgs.size} match" + (if (msgs.size == 1) "" else "es"), color = C.Muted, fontSize = 11.sp, modifier = Modifier.padding(start = 16.dp, bottom = 4.dp))
+            }
         }
         if (chat.pinnedMessageId != null) {
             val pm = Store.openMessages.firstOrNull { it.id == chat.pinnedMessageId }
@@ -386,6 +395,26 @@ fun ChatScreen(chatId: String) {
             }
         }
 
+        val mentionQuery: String? = if (isGroup && input.contains("@")) {
+            val tail = input.substringAfterLast("@")
+            if (!tail.contains(" ") && !tail.contains("\n")) tail else null
+        } else null
+        if (mentionQuery != null) {
+            val cands = chat.members.filter { it.id != SB.uid && it.username.startsWith(mentionQuery, ignoreCase = true) }
+            if (cands.isNotEmpty()) {
+                Row(Modifier.fillMaxWidth().background(C.Bg2).horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    for (u in cands) {
+                        Text(
+                            "@" + u.username, color = C.Mint, fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                            modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable {
+                                input = input.substringBeforeLast("@") + "@" + u.username + " "
+                            }.padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+            }
+        }
+
         if (recording) {
             Row(Modifier.fillMaxWidth().background(C.Card).padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("●", color = C.Danger, fontSize = 18.sp)
@@ -446,6 +475,9 @@ fun ChatScreen(chatId: String) {
             MenuRow(if (sel.starred) "Remove star" else "Star", "★") { Store.star(chatId, sel); selected = null }
             val isPinned = chat.pinnedMessageId == sel.id
             MenuRow(if (isPinned) "Unpin message" else "Pin message", "📌") { Store.pinMessage(chatId, if (isPinned) null else sel.id); selected = null }
+            if (!sel.deletedForAll) {
+                MenuRow("Message info", "ℹ") { infoFor = sel; selected = null }
+            }
             if (sel.senderId == SB.uid && sel.kind == "text" && !sel.deletedForAll) {
                 MenuRow("Edit", "✏") { editFor = sel; selected = null }
             }
@@ -567,6 +599,11 @@ fun ChatScreen(chatId: String) {
 
     if (forwardFor != null) {
         ForwardDialog(forwardFor) { forwardFor = null }
+    }
+
+    val inf = infoFor
+    if (inf != null) {
+        MessageInfoDialog(inf, chat) { infoFor = null }
     }
 
     val ed = editFor
@@ -759,5 +796,41 @@ private fun PollDialog(onDismiss: () -> Unit, onCreate: (String, List<String>) -
             }) { Text("CREATE POLL", color = C.Emerald, fontWeight = FontWeight.Bold) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("CANCEL", color = C.Muted) } }
+    )
+}
+
+@Composable
+private fun MessageInfoDialog(msg: Message, chat: Chat, onDismiss: () -> Unit) {
+    val sentTs = parseTs(msg.createdAt)
+    val others = chat.members.filter { it.id != SB.uid }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = C.Card,
+        title = { Text("Message info", color = C.Text, fontWeight = FontWeight.Bold) },
+        text = {
+            Column {
+                Text("Sent · " + clock(sentTs), color = C.Muted, fontSize = 12.sp)
+                Spacer(Modifier.height(8.dp))
+                for (u in others) {
+                    val seen = u.privacyReceipts != "nobody" && parseTs(u.lastReceiptAt) >= sentTs - 2500L
+                    val delivered = seen || parseTs(u.lastDeliveredAt) >= sentTs - 2500L
+                    val status = when {
+                        seen -> "Seen · " + clock(parseTs(u.lastReceiptAt))
+                        delivered -> "Delivered"
+                        else -> "Not delivered yet"
+                    }
+                    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        UserAvatar(u, "?", u.id, 30.dp)
+                        Spacer(Modifier.width(8.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(u.name(), color = C.Text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                            Text(status, color = if (seen) C.Mint else C.Muted, fontSize = 11.sp)
+                        }
+                    }
+                }
+                if (others.isEmpty()) Text("No one else is in this chat yet", color = C.Muted, fontSize = 12.sp)
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("CLOSE", color = C.Mint, fontWeight = FontWeight.Bold) } }
     )
 }

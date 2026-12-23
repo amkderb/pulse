@@ -221,6 +221,12 @@ object SB {
         return call("POST", "/rest/v1/rpc/pulse_create_group", obj("p_name" to name, "p_members" to arr).toString()).trim().trim('"')
     }
 
+    fun groupCode(chatId: String, rotate: Boolean = false): String =
+        call("POST", "/rest/v1/rpc/pulse_group_code", obj("p_chat" to chatId, "p_rotate" to rotate).toString()).trim().trim('"')
+
+    fun joinGroup(code: String): String =
+        call("POST", "/rest/v1/rpc/pulse_join_group", obj("p_code" to code.trim()).toString()).trim().trim('"')
+
     fun addMember(chatId: String, userId: String) {
         call("POST", "/rest/v1/rpc/pulse_add_member", obj("p_chat" to chatId, "p_user" to userId).toString())
     }

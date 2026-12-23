@@ -493,6 +493,76 @@ object Store {
         }
     }
 
+    fun joinGroup(code: String, onDone: (String?) -> Unit = {}) {
+        scope.launch {
+            try {
+                val cid = withContext(Dispatchers.IO) { SB.joinGroup(code) }
+                refreshChats()
+                openChat(cid)
+                onDone(null)
+            } catch (e: Exception) {
+                onDone(e.message ?: "Could not join group")
+            }
+        }
+    }
+
+    fun exportChat(chatId: String, onDone: (String?, String?) -> Unit = {}) {
+        scope.launch {
+            try {
+                val path = withContext(Dispatchers.IO) {
+                    val chat = chats.firstOrNull { it.id == chatId } ?: throw ApiException(404, "Chat not found")
+                    val sb = StringBuilder()
+                    sb.append("Pulse export · ").append(chat.title(SB.uid)).append("\n")
+                    sb.append("Exported ").append(nowIso()).append("\n\n")
+                    for (m in openMessages.toList()) {
+                        val who = if (m.senderId == SB.uid) "You" else (users[m.senderId]?.name() ?: "Someone")
+                        val whenS = clock(parseTs(m.createdAt))
+                        val body = when {
+                            m.deletedForAll -> "This message was deleted"
+                            m.kind == "image" -> "[Photo]"
+                            m.kind == "voice" -> "[Voice note " + formatDur(m.mediaDurationMs) + "]"
+                            m.kind == "file" -> "[File] " + (m.mediaName ?: "")
+                            m.kind == "sticker" -> m.body
+                            m.kind == "gif" -> "[GIF] " + m.body
+                            m.kind == "poll" -> "[Poll] " + m.body
+                            else -> m.body
+                        }
+                        sb.append("[").append(whenS).append("] ").append(who).append(": ").append(body).append("\n")
+                    }
+                    val safe = chat.title(SB.uid).replace("[^A-Za-z0-9_-]".toRegex(), "_").ifBlank { "chat" }.take(40)
+                    val fileName = "pulse-" + safe + "-" + System.currentTimeMillis() + ".txt"
+                    val text = sb.toString()
+                    var saved = ""
+                    if (android.os.Build.VERSION.SDK_INT >= 29) {
+                        try {
+                            val values = android.content.ContentValues().apply {
+                                put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, fileName)
+                                put(android.provider.MediaStore.MediaColumns.MIME_TYPE, "text/plain")
+                                put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, android.os.Environment.DIRECTORY_DOWNLOADS + "/Pulse")
+                            }
+                            val uri = SB.appCtx.contentResolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                            if (uri != null) {
+                                SB.appCtx.contentResolver.openOutputStream(uri)?.use { it.write(text.toByteArray()) }
+                                saved = "Downloads/Pulse/" + fileName
+                            }
+                        } catch (_: Exception) {
+                        }
+                    }
+                    if (saved.isEmpty()) {
+                        val f = File(SB.appCtx.getExternalFilesDir(null), "exports/" + fileName)
+                        f.parentFile?.mkdirs()
+                        f.writeText(text)
+                        saved = f.absolutePath
+                    }
+                    saved
+                }
+                onDone(path, null)
+            } catch (e: Exception) {
+                onDone(null, e.message ?: "Export failed")
+            }
+        }
+    }
+
     fun updateChat(chatId: String, f: (Chat) -> Chat) {
         val idx = chats.indexOfFirst { it.id == chatId }
         if (idx >= 0) chats[idx] = f(chats[idx])
@@ -742,6 +812,7 @@ object Store {
         if (openChatId == m.chatId) return
         if (chat.locked && unlocked[chat.id] != true) return
         val sender = users[m.senderId]?.name() ?: "New message"
+        val mentioned = m.kind == "text" && mentionsMe(m.body)
         val preview = when {
             m.deletedForAll -> "This message was deleted"
             m.kind == "image" -> "Photo"
@@ -749,6 +820,7 @@ object Store {
             m.kind == "file" -> m.mediaName ?: "File"
             m.kind == "sticker" -> "Sticker"
             m.kind == "gif" -> "GIF"
+            mentioned && chat.kind == "group" -> "You were mentioned: " + m.body
             else -> m.body
         }
         Notify.message(SB.appCtx, m.chatId, if (chat.kind == "group") chat.name + ": " + sender else sender, preview)

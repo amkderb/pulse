@@ -1,10 +1,14 @@
 package com.ace.pulse
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -60,6 +64,8 @@ fun ChatInfoScreen(chatId: String) {
     var addOpen by remember { mutableStateOf(false) }
     var nameEdit by remember { mutableStateOf(chat.name) }
     var descEdit by remember { mutableStateOf(chat.description) }
+    var inviteCode by remember { mutableStateOf<String?>(null) }
+    var inviteErr by remember { mutableStateOf<String?>(null) }
     val pickIcon = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         Store.pickingFile = false
         if (uri != null) {
@@ -82,6 +88,13 @@ fun ChatInfoScreen(chatId: String) {
     }
 
     LaunchedEffect(chatId) {
+        if (isGroup && chat.isAdmin(myId)) {
+            try {
+                inviteCode = withContext(Dispatchers.IO) { SB.groupCode(chatId, false) }
+            } catch (e: Exception) {
+                inviteErr = e.message
+            }
+        }
         try {
             media = withContext(Dispatchers.IO) { SB.chatMedia(chatId) }
         } catch (_: Exception) {
@@ -132,6 +145,36 @@ fun ChatInfoScreen(chatId: String) {
                 PButton("SAVE DESCRIPTION", {
                     Store.patchChat(chatId, obj("description" to descEdit.trim())) { toast(ctx, "Description saved") }
                 }, Modifier.fillMaxWidth(), color = C.Card2, textColor = C.Text)
+                Spacer(Modifier.height(12.dp))
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(C.Bg2).padding(12.dp)) {
+                    Text("INVITE CODE", color = C.Gold, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                    Spacer(Modifier.height(3.dp))
+                    Text(inviteCode ?: (inviteErr ?: "Loading..."), color = if (inviteErr != null) C.Danger else C.Text, fontSize = 22.sp, fontWeight = FontWeight.Bold, letterSpacing = 3.sp)
+                    Spacer(Modifier.height(4.dp))
+                    Text("Anyone with this code can join the group from People → Join a group.", color = C.Muted, fontSize = 11.sp)
+                    Spacer(Modifier.height(8.dp))
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        PButton("SHARE CODE", {
+                            val code = inviteCode
+                            if (code != null) {
+                                val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                cm.setPrimaryClip(ClipData.newPlainText("Pulse invite", "Join my Pulse group \"" + chat.title(myId) + "\" with code " + code))
+                                toast(ctx, "Invite copied")
+                            }
+                        }, Modifier.weight(1f), color = C.Emerald, textColor = C.Ink)
+                        PButton("NEW CODE", {
+                            Store.scope.launch {
+                                try {
+                                    inviteCode = withContext(Dispatchers.IO) { SB.groupCode(chatId, true) }
+                                    inviteErr = null
+                                    toast(ctx, "New invite code created")
+                                } catch (e: Exception) {
+                                    toast(ctx, e.message ?: "Could not create a code")
+                                }
+                            }
+                        }, Modifier.weight(1f), color = C.Card2, textColor = C.Text)
+                    }
+                }
             }
             SectionTitle("MEMBERS")
             for (m in chat.members) {

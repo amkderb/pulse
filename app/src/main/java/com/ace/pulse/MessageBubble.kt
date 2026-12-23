@@ -37,6 +37,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -67,6 +70,30 @@ fun replyLabel(m: Message?): String {
 fun formatDur(ms: Int): String {
     val s = ms / 1000
     return "%d:%02d".format(s / 60, s % 60)
+}
+
+fun highlightMentions(text: String): AnnotatedString {
+    val my = SB.username.lowercase()
+    return buildAnnotatedString {
+        var i = 0
+        while (i < text.length) {
+            if (text[i] == '@') {
+                var j = i + 1
+                while (j < text.length && (text[j].isLetterOrDigit() || text[j] == '_')) j++
+                val token = text.substring(i, j)
+                if (token.length > 1) {
+                    val isMe = token.substring(1).equals(my, ignoreCase = true)
+                    pushStyle(SpanStyle(color = if (isMe) C.Gold else C.Mint, fontWeight = FontWeight.Bold))
+                    append(token)
+                    pop()
+                    i = j
+                    continue
+                }
+            }
+            append(text[i])
+            i++
+        }
+    }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -101,6 +128,9 @@ fun MessageRow(msg: Message, chat: Chat, isGroup: Boolean, replyMsg: Message?, o
             if (!mine && isGroup) {
                 Text(sender?.name() ?: "Unknown", color = avatarColor(msg.senderId), fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 6.dp, bottom = 2.dp))
             }
+            if (!mine && msg.kind == "text" && !msg.deletedForAll && mentionsMe(msg.body)) {
+                Text("MENTIONED YOU", color = C.Gold, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, modifier = Modifier.padding(start = 6.dp, bottom = 2.dp))
+            }
             Column(
                 Modifier.clip(shape).background(bg).combinedClickable(onClick = {}, onLongClick = onLongPress).padding(if (msg.kind == "sticker") 2.dp else 9.dp)
             ) {
@@ -119,7 +149,7 @@ fun MessageRow(msg: Message, chat: Chat, isGroup: Boolean, replyMsg: Message?, o
                     "voice" -> VoicePlayer(msg)
                     "sticker" -> Text(msg.body, fontSize = 54.sp)
                     "poll" -> PollBlock(msg, mine)
-                    else -> if (msg.deletedForAll) DeletedText() else Text(msg.body, color = C.Text, fontSize = 15.sp)
+                    else -> if (msg.deletedForAll) DeletedText() else if (msg.body.contains("@")) Text(highlightMentions(msg.body), color = C.Text, fontSize = 15.sp) else Text(msg.body, color = C.Text, fontSize = 15.sp)
                 }
                 Row(Modifier.align(Alignment.End).padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (msg.starred) Text("★ ", color = if (mine && msg.kind != "sticker") C.Ink else C.Gold, fontSize = 10.sp)
@@ -227,6 +257,7 @@ fun VoicePlayer(msg: Message) {
     var playing by remember { mutableStateOf(false) }
     var progress by remember { mutableStateOf(0f) }
     var player by remember { mutableStateOf<MediaPlayer?>(null) }
+    var speed by remember { mutableStateOf(1f) }
     val bars = remember(msg.id) {
         (msg.mediaWaveform ?: "").split(",").mapNotNull { it.trim().toIntOrNull() }.ifEmpty { listOf(3, 5, 7, 5, 8, 4, 6, 3, 5, 7, 4, 6) }.take(30)
     }
@@ -277,6 +308,10 @@ fun VoicePlayer(msg: Message) {
                             player = mp
                         }
                         mp.start()
+                        try {
+                            mp.playbackParams = mp.playbackParams.setSpeed(speed)
+                        } catch (_: Exception) {
+                        }
                         playing = true
                     } catch (e: Exception) {
                         toast(ctx, "Can't play this voice note")
@@ -296,6 +331,25 @@ fun VoicePlayer(msg: Message) {
         }
         Spacer(Modifier.width(6.dp))
         Text(formatDur(msg.mediaDurationMs), color = C.Muted, fontSize = 10.sp)
+        Spacer(Modifier.width(6.dp))
+        Text(
+            if (speed == 1f) "1x" else if (speed < 2f) "1.5x" else "2x",
+            color = C.Gold, fontSize = 11.sp, fontWeight = FontWeight.Bold,
+            modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(C.Card2).clickable {
+                speed = when {
+                    speed < 1.4f -> 1.5f
+                    speed < 2f -> 2f
+                    else -> 1f
+                }
+                val mp = player
+                if (mp != null) {
+                    try {
+                        mp.playbackParams = mp.playbackParams.setSpeed(speed)
+                    } catch (_: Exception) {
+                    }
+                }
+            }.padding(horizontal = 5.dp, vertical = 2.dp)
+        )
     }
 }
 
