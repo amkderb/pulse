@@ -42,6 +42,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import coil.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -60,6 +61,7 @@ fun ChatInfoScreen(chatId: String) {
     val isGroup = chat.kind == "group"
     val other = chat.other(myId)
     var media by remember { mutableStateOf(listOf<Message>()) }
+    var viewer by remember { mutableStateOf<String?>(null) }
     var blocked by remember { mutableStateOf(false) }
     var addOpen by remember { mutableStateOf(false) }
     var nameEdit by remember { mutableStateOf(chat.name) }
@@ -229,7 +231,7 @@ fun ChatInfoScreen(chatId: String) {
                     Row(Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
                         for (m in row) {
                             val model = if (m.kind == "gif") m.body else SB.mediaUrl(m.mediaPath ?: "")
-                            AsyncImage(model = model, contentDescription = "Media", contentScale = ContentScale.Crop, modifier = Modifier.weight(1f).aspectRatio(1f).padding(2.dp).clip(RoundedCornerShape(8.dp)))
+                            AsyncImage(model = model, contentDescription = "Media", contentScale = ContentScale.Crop, modifier = Modifier.weight(1f).aspectRatio(1f).padding(2.dp).clip(RoundedCornerShape(8.dp)).clickable { viewer = model })
                         }
                         if (row.size < 3) Spacer(Modifier.weight(1f))
                         if (row.size == 1) Spacer(Modifier.weight(1f))
@@ -268,6 +270,14 @@ fun ChatInfoScreen(chatId: String) {
 
     if (addOpen) {
         AddMemberDialog(chatId, chat.members.map { it.id }.toSet()) { addOpen = false }
+    }
+    val v = viewer
+    if (v != null) {
+        Dialog(onDismissRequest = { viewer = null }) {
+            Box(Modifier.fillMaxSize().background(Color.Black).clickable { viewer = null }, contentAlignment = Alignment.Center) {
+                AsyncImage(model = v, contentDescription = "Photo", contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
+            }
+        }
     }
 }
 

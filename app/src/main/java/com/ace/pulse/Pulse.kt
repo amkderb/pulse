@@ -144,6 +144,7 @@ fun openUrl(ctx: Context, url: String) {
 fun mentionsMe(body: String): Boolean {
     val u = SB.username
     if (u.isBlank()) return false
+    if (Regex("(?i)@all(?![A-Za-z0-9_])").containsMatchIn(body)) return true
     return Regex("(?i)@" + Regex.escape(u) + "(?![A-Za-z0-9_])").containsMatchIn(body)
 }
 

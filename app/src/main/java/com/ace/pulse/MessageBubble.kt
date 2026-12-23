@@ -82,7 +82,7 @@ fun highlightMentions(text: String): AnnotatedString {
                 while (j < text.length && (text[j].isLetterOrDigit() || text[j] == '_')) j++
                 val token = text.substring(i, j)
                 if (token.length > 1) {
-                    val isMe = token.substring(1).equals(my, ignoreCase = true)
+                    val isMe = token.substring(1).equals(my, ignoreCase = true) || token.equals("@all", ignoreCase = true)
                     pushStyle(SpanStyle(color = if (isMe) C.Gold else C.Mint, fontWeight = FontWeight.Bold))
                     append(token)
                     pop()

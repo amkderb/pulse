@@ -45,6 +45,8 @@ object Store {
     val users = mutableStateMapOf<String, User>()
     val online = mutableStateMapOf<String, Boolean>()
     val typing = mutableStateMapOf<String, TypingInfo>()
+    val drafts = mutableStateMapOf<String, String>()
+    val manualUnread = mutableSetOf<String>()
     var openChatId by mutableStateOf<String?>(null)
     val openMessages = mutableStateListOf<Message>()
     var loadingChat by mutableStateOf(false)
@@ -132,6 +134,8 @@ object Store {
         users.clear()
         online.clear()
         typing.clear()
+        drafts.clear()
+        manualUnread.clear()
         unlocked.clear()
         openChatId = null
         me = null
@@ -148,7 +152,7 @@ object Store {
         try {
             val p = withContext(Dispatchers.IO) { SB.loadProfile() }
             if (p != null) me = p
-            val list = withContext(Dispatchers.IO) { SB.chatList() }
+            val list = applyManualUnread(withContext(Dispatchers.IO) { SB.chatList() })
             chats.clear()
             chats.addAll(list)
             for (c in list) {
@@ -188,7 +192,7 @@ object Store {
     suspend fun refreshChats() {
         if (!SB.loggedIn) return
         try {
-            val list = withContext(Dispatchers.IO) { SB.chatList() }
+            val list = applyManualUnread(withContext(Dispatchers.IO) { SB.chatList() })
             chats.clear()
             chats.addAll(list)
             for (c in list) for (m in c.members) users[m.id] = m.copy(isContact = true, blockedByMe = users[m.id]?.blockedByMe ?: m.blockedByMe)
@@ -256,7 +260,13 @@ object Store {
         refreshChatsSoon()
     }
 
+    private fun applyManualUnread(list: List<Chat>): List<Chat> {
+        if (manualUnread.isEmpty()) return list
+        return list.map { if (it.id in manualUnread && it.unread == 0) it.copy(unread = 1) else it }
+    }
+
     fun markRead(chatId: String) {
+        manualUnread.remove(chatId)
         val idx = chats.indexOfFirst { it.id == chatId }
         if (idx >= 0) chats[idx] = chats[idx].copy(unread = 0, lastReadAt = nowIso())
         scope.launch {
@@ -460,6 +470,7 @@ object Store {
     fun markUnread(chat: Chat) {
         val lm = chat.lastMessage ?: return
         val at = isoFrom((parseTs(lm.createdAt) - 1000L).coerceAtLeast(0L))
+        manualUnread.add(chat.id)
         updateChat(chat.id) { it.copy(unread = 1, lastReadAt = at) }
         scope.launch {
             try {

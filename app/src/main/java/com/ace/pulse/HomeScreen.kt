@@ -142,8 +142,11 @@ fun ChatRow(chat: Chat, onClick: () -> Unit, onLongPress: () -> Unit) {
             }
             Spacer(Modifier.height(2.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
+                val draft = Store.drafts[chat.id]
                 if (isTyping) {
                     Text("typing...", color = C.Mint, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                } else if (!draft.isNullOrBlank()) {
+                    Text("Draft: " + draft, color = C.Mint, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                 } else {
                     Text(previewOf(chat), color = C.Muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                 }
@@ -226,6 +229,9 @@ private fun ChatsTab() {
                     Text(if (Store.rtConnected) "Live · synced" else "Connecting...", color = C.Muted, fontSize = 11.sp)
                 }
             }
+            Text("✓✓", fontSize = 15.sp, color = C.Muted, modifier = Modifier.clip(CircleShape).clickable {
+                for (c in Store.chats) if (c.unread > 0) Store.markRead(c.id)
+            }.padding(10.dp))
             Text("🔍", fontSize = 18.sp, modifier = Modifier.clip(CircleShape).clickable { showSearch = !showSearch }.padding(10.dp))
             Text("＋", fontSize = 24.sp, color = C.Emerald, fontWeight = FontWeight.Bold, modifier = Modifier.clip(CircleShape).clickable { Store.tab = 2 }.padding(horizontal = 12.dp, vertical = 4.dp))
         }

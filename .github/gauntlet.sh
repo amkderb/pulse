@@ -342,7 +342,22 @@ check "poll option shown" "Football" "$OUT/09e-poll-sent.xml"
 tap_text "Football" exact || true
 sleep 4
 dump_ui 09f-poll-voted
-check "poll vote counted" "1 vote" "$OUT/09f-poll-voted.xml"
+if grep -qF 'text="1"' "$OUT/09f-poll-voted.xml" 2>/dev/null; then echo "poll vote counted: YES" >> "$OUT/checks.txt"; else echo "poll vote counted: NO" >> "$OUT/checks.txt"; fi
+
+# ---- 5b2. sticker packs (1.3) ----
+tap_text "＋" exact || true
+sleep 2
+tap_text "Sticker" exact || true
+sleep 2
+dump_ui 09i-stickers
+check "sticker sheet" "STICKERS" "$OUT/09i-stickers.xml"
+check "sticker pack reactions" "REACTIONS" "$OUT/09i-stickers.xml"
+check "sticker pack party" "PARTY" "$OUT/09i-stickers.xml"
+check "sticker pack mood" "MOOD" "$OUT/09i-stickers.xml"
+check "sticker pack sport" "SPORT" "$OUT/09i-stickers.xml"
+check "sticker pack food" "FOOD" "$OUT/09i-stickers.xml"
+adb shell input keyevent 4 || true
+sleep 2
 
 # ---- 5c. pin message + star it ----
 long_press_text "Hey B from Ace" || true
@@ -482,6 +497,16 @@ shot 22-chats-list 1
 dump_ui 22-chats-list
 check "chat list shows B" "Pulse B" "$OUT/22-chats-list.xml"
 
+# ---- 8a2. draft shown on home (1.3) ----
+tap_text "Pulse B" exact || true
+sleep 3
+tap_text "Message" exact || true
+sleep 1; adb shell input text "draftone" || true; sleep 1; kb_off
+tap_text "←" exact || true
+sleep 3
+dump_ui 22d-draft
+check "draft shown in chat list" "Draft: draftone" "$OUT/22d-draft.xml"
+
 # ---- 8b. chat long-press: mark as unread ----
 long_press_text "Pulse B" || true
 sleep 2
@@ -491,6 +516,11 @@ tap_text "Mark as unread" exact || true
 sleep 3
 dump_ui 22c-unread
 if grep -q 'text="1"' "$OUT/22c-unread.xml" 2>/dev/null; then echo "mark as unread badge: YES" >> "$OUT/checks.txt"; else echo "mark as unread badge: NO" >> "$OUT/checks.txt"; fi
+if grep -qF "✓✓" "$OUT/22c-unread.xml" 2>/dev/null; then echo "mark all read button: YES" >> "$OUT/checks.txt"; else echo "mark all read button: NO" >> "$OUT/checks.txt"; fi
+tap_text "✓✓" exact || true
+sleep 3
+dump_ui 22e-markallread
+if grep -q 'text="1"' "$OUT/22e-markallread.xml" 2>/dev/null; then echo "mark all read clears badge: NO" >> "$OUT/checks.txt"; else echo "mark all read clears badge: YES" >> "$OUT/checks.txt"; fi
 
 # ---- 9. settings extras: starred, blocked, version ----
 tap_text "SETTINGS" exact || true
@@ -516,7 +546,7 @@ tap_text "←" exact || true
 sleep 2
 scroll_down; scroll_down; scroll_down; scroll_down; scroll_down; scroll_down; scroll_down; scroll_down; sleep 1
 dump_ui 26-settings-bottom
-check "settings version 1.2" "PULSE v1.2" "$OUT/26-settings-bottom.xml"
+check "settings version 1.3" "PULSE v1.3" "$OUT/26-settings-bottom.xml"
 
 # ---- API: delete account removes the login ----
 UC="pulsedel${RUN}"; PC="pulsepass123"

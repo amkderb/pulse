@@ -13,8 +13,8 @@ android {
         applicationId = "com.ace.pulse"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "1.2"
+        versionCode = 4
+        versionName = "1.3"
         val sha = System.getenv("GITHUB_SHA") ?: "local"
         buildConfigField("String", "GIT_SHA", "\"" + sha + "\"")
         if (includeX86) {

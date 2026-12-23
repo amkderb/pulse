@@ -92,7 +92,7 @@ fun ChatScreen(chatId: String) {
     val isGroup = chat.kind == "group"
     val listState = rememberLazyListState()
 
-    var input by remember { mutableStateOf("") }
+    var input by remember(chatId) { mutableStateOf(Store.drafts[chatId] ?: "") }
     var replying by remember { mutableStateOf<Message?>(null) }
     var selected by remember { mutableStateOf<Message?>(null) }
     var menuOpen by remember { mutableStateOf(false) }
@@ -112,6 +112,7 @@ fun ChatScreen(chatId: String) {
     var leaveOpen by remember { mutableStateOf(false) }
     var searchOpen by remember { mutableStateOf(false) }
     var pollOpen by remember { mutableStateOf(false) }
+    var stickerPack by remember { mutableStateOf(0) }
     var infoFor by remember { mutableStateOf<Message?>(null) }
     var searchQ by remember { mutableStateOf("") }
     var imgOpen by remember { mutableStateOf<String?>(null) }
@@ -221,6 +222,7 @@ fun ChatScreen(chatId: String) {
         val text = input.trim()
         if (text.isNotEmpty()) {
             input = ""
+            Store.drafts[chatId] = ""
             val rid = replying?.id
             replying = null
             Store.send(chatId, "text", text, replyTo = rid) { err ->
@@ -401,13 +403,26 @@ fun ChatScreen(chatId: String) {
         } else null
         if (mentionQuery != null) {
             val cands = chat.members.filter { it.id != SB.uid && it.username.startsWith(mentionQuery, ignoreCase = true) }
-            if (cands.isNotEmpty()) {
+            val showAll = "all".startsWith(mentionQuery, ignoreCase = true)
+            if (cands.isNotEmpty() || showAll) {
                 Row(Modifier.fillMaxWidth().background(C.Bg2).horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (showAll) {
+                        Text(
+                            "@all", color = C.Gold, fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                            modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable {
+                                val nv = input.substringBeforeLast("@") + "@all "
+                                input = nv
+                                Store.drafts[chatId] = nv
+                            }.padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
+                    }
                     for (u in cands) {
                         Text(
                             "@" + u.username, color = C.Mint, fontSize = 12.sp, fontWeight = FontWeight.Bold,
                             modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable {
-                                input = input.substringBeforeLast("@") + "@" + u.username + " "
+                                val nv = input.substringBeforeLast("@") + "@" + u.username + " "
+                                input = nv
+                                Store.drafts[chatId] = nv
                             }.padding(horizontal = 8.dp, vertical = 4.dp)
                         )
                     }
@@ -429,6 +444,7 @@ fun ChatScreen(chatId: String) {
                 Text("＋", fontSize = 24.sp, color = C.Mint, modifier = Modifier.clip(CircleShape).clickable { attachOpen = true }.padding(8.dp))
                 PField(input, { nv ->
                     input = nv
+                    Store.drafts[chatId] = nv
                     val now = System.currentTimeMillis()
                     if (nv.isNotEmpty() && now - lastTyping > 2200) {
                         lastTyping = now
@@ -503,10 +519,25 @@ fun ChatScreen(chatId: String) {
     }
 
     if (stickerOpen) {
-        val stickers = listOf("😂", "❤️", "🔥", "👍", "😎", "🥳", "😭", "🤯", "😍", "🤔", "🙏", "💯", "✨", "🎉", "😅", "😴", "🤝", "👀", "💀", "🤩", "😇", "😡", "🥶", "🫡", "🧠", "⚡", "🌟", "🎮", "⚽", "🎵", "🍕", "☕", "🌙", "☀", "💎", "🚀")
+        val packs = listOf(
+            "REACTIONS" to listOf("😂", "❤️", "🔥", "👍", "😎", "🥳", "😭", "🤯", "😍", "🤔", "🙏", "💯", "✨", "🎉", "😅", "😴", "🤝", "👀", "💀", "🤩", "😇", "😡", "🥶", "🫡"),
+            "PARTY" to listOf("🎊", "🎉", "🥂", "🍾", "🎈", "🎂", "🪩", "🎁", "🎆", "🎇", "✨", "🌟", "🥳", "😆", "💃", "🕺", "🎵", "🎤", "🍭", "🎪", "🪅", "🎯", "🏆", "👑"),
+            "MOOD" to listOf("😤", "😴", "🤤", "🥱", "😬", "🫠", "🫡", "🤨", "🧐", "😏", "😌", "😔", "😞", "😢", "😭", "😱", "😨", "😰", "🤗", "🤭", "🫢", "🤫", "🤐", "😶"),
+            "SPORT" to listOf("⚽", "🏀", "🎾", "🏓", "🏸", "🥅", "🏆", "🥇", "🥈", "🥉", "🎯", "🎮", "🕹", "🎲", "🎳", "🏹", "🚴", "🏊", "🏃", "🤸", "🥊", "⛹", "🏐", "🏈"),
+            "FOOD" to listOf("🍕", "🍔", "🌮", "🍟", "🍗", "🥙", "🌯", "🍣", "🍜", "🍝", "🍚", "🍫", "🍩", "🍪", "🍰", "🧁", "🍦", "☕", "🥤", "🧋", "🍵", "🍉", "🍓", "🥭")
+        )
+        val packIdx = stickerPack.coerceIn(0, packs.size - 1)
         BottomSheet(title = "STICKERS", onDismiss = { stickerOpen = false }) {
             Column {
-                stickers.chunked(6).forEach { row ->
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    for ((pi, pk) in packs.withIndex()) {
+                        Text(
+                            pk.first, color = if (pi == packIdx) C.Ink else C.Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                            modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(if (pi == packIdx) C.Emerald else C.Card2).clickable { stickerPack = pi }.padding(horizontal = 9.dp, vertical = 5.dp)
+                        )
+                    }
+                }
+                packs[packIdx].second.chunked(6).forEach { row ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                         for (s in row) {
                             Text(s, fontSize = 30.sp, modifier = Modifier.clip(CircleShape).clickable {
