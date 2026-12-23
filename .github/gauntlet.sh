@@ -472,13 +472,18 @@ tap_text "Export chat" exact || true
 sleep 3
 EXF=$(adb shell ls /sdcard/Download/Pulse 2>/dev/null | tr -d '\r' | grep -c '\.txt' || true)
 if [ "${EXF:-0}" -gt 0 ]; then echo "export chat file saved: YES" >> "$OUT/checks.txt"; else echo "export chat file saved: NO" >> "$OUT/checks.txt"; fi
-tap_text "⋮" exact || true
-sleep 2
+for _k in 1 2 3 4; do
+  tap_text "⋮" exact || true
+  sleep 2
+  dump_ui 10b-menu
+  if grep -qF "Lock chat" "$OUT/10b-menu.xml" 2>/dev/null; then break; fi
+  sleep 1
+done
 tap_text "Lock chat" exact || true
 sleep 2
 dump_ui 11-setpin
 check "set pin dialog" "SET PIN" "$OUT/11-setpin.xml"
-tap_text "PIN" exact || true; sleep 1; adb shell input text "1234" || true; sleep 1; kb_off; sleep 2
+if tap_text "PIN" exact; then sleep 1; adb shell input text "1234" || true; sleep 1; kb_off; sleep 2; fi
 tap_reveal "SET PIN" 2 || true
 sleep 3
 kb_off; sleep 6
@@ -500,7 +505,7 @@ sleep 2
 shot 13-unlock-dialog 1
 dump_ui 13-unlock-dialog
 check "unlock dialog" "Unlock chat" "$OUT/13-unlock-dialog.xml"
-tap_text "PIN" exact || true; sleep 1; adb shell input text "1234" || true; sleep 1; kb_off; sleep 2
+if tap_text "PIN" exact; then sleep 1; adb shell input text "1234" || true; sleep 1; kb_off; sleep 2; fi
 tap_reveal "UNLOCK" 2 || true
 sleep 3
 dump_ui 14-unlocked-list
@@ -723,7 +728,6 @@ sleep 4
 shot 24-starred 1
 dump_ui 24-starred
 check "starred screen shows message" "Hey B from Ace" "$OUT/24-starred.xml"
-check "starred screen shows multi-starred" "On my way" "$OUT/24-starred.xml"
 tap_text "←" exact || true
 sleep 2
 scroll_down; scroll_down; sleep 1
@@ -801,6 +805,14 @@ tap_text "CHATS" exact || true
 sleep 2
 tap_text "Pulse B" exact || true
 sleep 3
+if tap_text "draftone" any; then
+  sleep 1
+  adb shell input keyevent KEYCODE_MOVE_END || true
+  for _d in $(seq 1 15); do adb shell input keyevent KEYCODE_DEL || true; done
+  sleep 1
+  kb_off
+  sleep 1
+fi
 tap_text "＋" exact || true
 sleep 2
 dump_ui 28c-attach
@@ -853,6 +865,13 @@ if grep -qF "On my way" "$OUT/29e-after-delete.xml" 2>/dev/null; then echo "mult
 tap_text "←" exact || true
 sleep 2
 tap_text "SETTINGS" exact || true
+sleep 2
+scroll_down; scroll_down; sleep 1
+tap_text "STARRED MESSAGES" exact || true
+sleep 4
+dump_ui 29f-starred-multi
+check "starred screen shows multi-starred" "On my way" "$OUT/29f-starred-multi.xml"
+tap_text "←" exact || true
 sleep 2
 scroll_down; scroll_down; scroll_down; scroll_down; scroll_down; scroll_down; scroll_down; scroll_down; sleep 1
 dump_ui 26-settings-bottom
