@@ -1,0 +1,293 @@
+#!/usr/bin/env bash
+set -uo pipefail
+
+URL="https://wwomsattpwhyddvweutj.supabase.co"
+ANON="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Ind3b21zYXR0cHdoeWRkdndldXRqIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTcyNzMzNTQsImV4cCI6MjExMjg0OTM1NH0.mueDye9X5kfTfr4zJKzukoFoJgzoJZ2NBXBa6E8AATQ"
+OUT=gauntlet
+APK=gauntlet-apk/pulse.apk
+PKG=com.ace.pulse
+mkdir -p "$OUT"
+
+adb() { timeout "${ADB_TIMEOUT:-60}" adb "$@"; }
+
+check() {
+  local name="$1" needle="$2" file="$3"
+  if grep -qF -- "$needle" "$file" 2>/dev/null; then echo "$name: YES" >> "$OUT/checks.txt"; else echo "$name: NO" >> "$OUT/checks.txt"; fi
+}
+check_any() {
+  local name="$1" needle="$2"; shift 2
+  if grep -qF -- "$needle" "$@" 2>/dev/null; then echo "$name: YES" >> "$OUT/checks.txt"; else echo "$name: NO" >> "$OUT/checks.txt"; fi
+}
+dump_ui() {
+  rm -f "$OUT/$1.xml"
+  adb shell rm -f /sdcard/ui.xml >/dev/null 2>&1 || true
+  for _i in 1 2 3 4; do
+    adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
+    adb pull /sdcard/ui.xml "$OUT/$1.xml" >/dev/null 2>&1 || true
+    if [ -s "$OUT/$1.xml" ]; then return 0; fi
+    sleep 2
+  done
+}
+tap_text() {
+  local want="$1"; local mode="${2:-exact}"
+  dump_ui last
+  local coords
+  coords=$(python3 - "$OUT/last.xml" "$want" "$mode" "$H" "$W" <<'PY'
+import sys, re, xml.etree.ElementTree as ET
+path, want, mode, H, W = sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[4]), int(sys.argv[5])
+try: root = ET.parse(path).getroot()
+except Exception: print(''); sys.exit(0)
+parent = {c: p for p in root.iter() for c in p}
+def own_bounds(n):
+    m = re.match(r'\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]', n.get('bounds') or '')
+    if not m: return None
+    x1, y1, x2, y2 = (int(m.group(i)) for i in (1, 2, 3, 4))
+    return (x1, y1, x2, y2) if x2 > x1 and y2 > y1 else None
+def bounds(n):
+    cur = n
+    for _ in range(6):
+        if cur is None: return None
+        b = own_bounds(cur)
+        if b is not None: return b
+        cur = parent.get(cur)
+    return None
+best_exact = None; best_any = None
+for n in root.iter('node'):
+    txt = (n.get('text') or '').strip(); desc = (n.get('content-desc') or '').strip()
+    b = bounds(n)
+    if b is None: continue
+    x1, y1, x2, y2 = b; cx, cy = (x1 + x2) // 2, (y1 + y2) // 2
+    if not (10 <= cx < W - 10 and 10 <= cy < H - 10): continue
+    area = (x2 - x1) * (y2 - y1)
+    for cand in (txt, desc):
+        if not cand: continue
+        if cand == want and (best_exact is None or area > best_exact[0]): best_exact = (area, cx, cy)
+        if mode != 'exact' and want.lower() in cand.lower() and (best_any is None or area > best_any[0]): best_any = (area, cx, cy)
+best = best_exact if best_exact is not None else (best_any if mode != 'exact' else None)
+if best is not None: print(f"{best[1]} {best[2]}")
+PY
+)
+  coords=$(echo "$coords" | tr -d '\r' | tail -1)
+  if [ -n "$coords" ]; then
+    adb shell input tap $coords; sleep 1
+    echo "tapped [$want] at $coords" | tee -a "$OUT/taps.txt"
+    return 0
+  else
+    echo "NOT FOUND: [$want]" | tee -a "$OUT/taps.txt"
+    return 1
+  fi
+}
+kb_off() {
+  if adb shell dumpsys input_method 2>/dev/null | tr -d '\r' | grep -q 'mInputShown=true'; then
+    adb shell input keyevent 4 || true; sleep 1
+  fi
+}
+shot() {
+  sleep "${2:-1}"
+  adb exec-out screencap -p > "$OUT/$1.png" 2>/dev/null || true
+  echo "shot $1"
+}
+
+# ---- account B prepared via API (channel 2) ----
+RUN=$(date +%s | tail -c 5)
+UA="pulsea${RUN}"; UB="pulseb${RUN}"; PW="pulsepass123"
+curl -s -X POST "$URL/rest/v1/rpc/pulse_signup" -H "apikey: $ANON" -H "Content-Type: application/json" -d "{\"p_username\":\"$UB\",\"p_password\":\"$PW\",\"p_display_name\":\"Pulse B\"}" > /dev/null
+JB=$(curl -s -X POST "$URL/auth/v1/token?grant_type=password" -H "apikey: $ANON" -H "Content-Type: application/json" -d "{\"email\":\"$UB@pulse.app\",\"password\":\"$PW\"}")
+TB=$(python3 -c "import sys,json; print(json.loads('''$JB''').get('access_token',''))" 2>/dev/null)
+IB=$(python3 -c "import sys,json; print(json.loads('''$JB''').get('user',{}).get('id',''))" 2>/dev/null)
+echo "secondary account: $UB $IB token=${#TB} chars" > "$OUT/second_account.txt"
+ADB_TIMEOUT=120 adb wait-for-device
+adb shell input keyevent 82 || true
+adb shell settings put global hide_error_dialogs 1 || true
+sleep 2
+ADB_TIMEOUT=300 adb install -r "$APK" > "$OUT/install.txt" 2>&1 || { cat "$OUT/install.txt"; exit 1; }
+adb shell pm clear "$PKG" > "$OUT/clear.txt" 2>&1 || true
+adb logcat -c || true
+sleep 2
+SIZE=$(adb shell wm size | tr -d '\r' | grep -o '[0-9]*x[0-9]*' | tail -1); W=${SIZE%x*}; H=${SIZE#*x}
+: > "$OUT/checks.txt"; : > "$OUT/taps.txt"
+echo "screen $SIZE" > "$OUT/screen.txt"
+
+# ---- 1. auth screen ----
+adb shell am start -W -n "$PKG/.MainActivity" > /dev/null 2>&1 || true
+shot 01-auth 4
+dump_ui 01-auth
+check "auth title" "PULSE" "$OUT/01-auth.xml"
+check "auth tagline" "Private messaging, synced live" "$OUT/01-auth.xml"
+check "auth username field" "Username" "$OUT/01-auth.xml"
+check "auth password field" "Password" "$OUT/01-auth.xml"
+check "auth sign up tab" "SIGN UP" "$OUT/01-auth.xml"
+
+# ---- 2. sign up in the app ----
+tap_text "SIGN UP" exact || true
+sleep 1
+tap_text "Username" exact || true; sleep 1; adb shell input text "$UA" || true; sleep 1; kb_off
+tap_text "Display name" exact || true; sleep 1; adb shell input text "Ace" || true; sleep 1; kb_off
+tap_text "Password" exact || true; sleep 1; adb shell input text "$PW" || true; sleep 1; kb_off
+shot 02-signup-filled 1
+tap_text "CREATE ACCOUNT" exact || true
+sleep 6
+shot 03-chats-empty 2
+dump_ui 03-chats-empty
+check "signup reaches main" "CHATS" "$OUT/03-chats-empty.xml"
+check "tabs status" "STATUS" "$OUT/03-chats-empty.xml"
+check "tabs people" "PEOPLE" "$OUT/03-chats-empty.xml"
+check "tabs settings" "SETTINGS" "$OUT/03-chats-empty.xml"
+check "empty chats title" "No chats yet" "$OUT/03-chats-empty.xml"
+check_any "realtime status shown" "Live" "$OUT/03-chats-empty.xml" "$OUT/03-chats-empty.xml"
+
+# ---- 3. find B and start chat ----
+tap_text "PEOPLE" exact || true
+sleep 2
+dump_ui 04-people
+check "people header" "PEOPLE" "$OUT/04-people.xml"
+check "people find card" "Find your friends" "$OUT/04-people.xml"
+tap_text "Search @username or name" exact || true
+sleep 1; adb shell input text "$UB" || true; sleep 1; kb_off
+sleep 3
+dump_ui 05-search-result
+shot 05-search-result 1
+check "search finds B" "@$UB" "$OUT/05-search-result.xml"
+tap_text "@$UB" exact || true
+sleep 4
+shot 06-chat-open 1
+dump_ui 06-chat-open
+check "chat opened" "Message" "$OUT/06-chat-open.xml"
+
+# ---- 4. cross-account realtime message from B ----
+BChat=""
+for _i in $(seq 1 15); do
+  BChat=$(curl -s "$URL/rest/v1/pulse_chat_members?user_id=eq.$IB&select=chat_id" -H "apikey: $ANON" -H "Authorization: Bearer $TB" | python3 -c "import sys,json; d=json.load(sys.stdin); print(d[0]['chat_id'] if d else '')" 2>/dev/null)
+  [ -n "$BChat" ] && break
+  sleep 1
+done
+echo "B sees chat: $BChat" >> "$OUT/second_account.txt"
+if [ -n "$BChat" ]; then
+  curl -s -X POST "$URL/rest/v1/pulse_messages" -H "apikey: $ANON" -H "Authorization: Bearer $TB" -H "Content-Type: application/json" -d "{\"chat_id\":\"$BChat\",\"sender_id\":\"$IB\",\"kind\":\"text\",\"body\":\"Hi from B phone\"}" > /dev/null
+  T0=$(date +%s)
+  FOUND="NO"
+  for _i in $(seq 1 8); do
+    sleep 1
+    dump_ui 07-live
+    if grep -qF "Hi from B phone" "$OUT/07-live.xml" 2>/dev/null; then FOUND="YES"; break; fi
+  done
+  T1=$(date +%s)
+  echo "realtime receive seconds: $((T1 - T0))" >> "$OUT/checks.txt"
+  if [ "$FOUND" = "YES" ]; then echo "B message arrives live in chat: YES" >> "$OUT/checks.txt"; else echo "B message arrives live in chat: NO" >> "$OUT/checks.txt"; fi
+else
+  echo "B message arrives live in chat: NO (no chat found for B)" >> "$OUT/checks.txt"
+fi
+shot 07-live-msg 1
+
+# ---- 5. reply from the app, B receives it ----
+tap_text "Message" exact || true
+sleep 1; adb shell input text "Hey%sB%sfrom%sAce" || true; sleep 1; kb_off
+shot 08-reply-typed 1
+tap_text "➤" exact || true
+sleep 4
+GOT="NO"
+for _i in $(seq 1 8); do
+  R=$(curl -s "$URL/rest/v1/pulse_messages?chat_id=eq.$BChat&select=body&order=created_at.desc&limit=10" -H "apikey: $ANON" -H "Authorization: Bearer $TB")
+  if echo "$R" | grep -qF "Hey B from Ace"; then GOT="YES"; break; fi
+  sleep 1
+done
+if [ "$GOT" = "YES" ]; then echo "A reply reaches B via Supabase: YES" >> "$OUT/checks.txt"; else echo "A reply reaches B via Supabase: NO" >> "$OUT/checks.txt"; fi
+shot 09-chat-reply 1
+dump_ui 09-chat-reply
+check "reply visible in app" "Hey B from Ace" "$OUT/09-chat-reply.xml"
+
+# ---- 6. chat menu + lock chat ----
+tap_text "⋮" exact || true
+sleep 2
+dump_ui 10-menu
+check "chat menu chat info" "Chat info" "$OUT/10-menu.xml"
+check "chat menu lock" "Lock chat" "$OUT/10-menu.xml"
+check "chat menu disappearing" "Disappearing messages" "$OUT/10-menu.xml"
+tap_text "Lock chat" exact || true
+sleep 2
+dump_ui 11-setpin
+check "set pin dialog" "SET PIN" "$OUT/11-setpin.xml"
+tap_text "PIN" exact || true; sleep 1; adb shell input text "1234" || true; sleep 1; kb_off
+tap_text "SET PIN" exact || true
+sleep 2
+tap_text "←" exact || true
+sleep 3
+shot 12-locked-list 1
+dump_ui 12-locked-list
+check "locked section" "LOCKED" "$OUT/12-locked-list.xml"
+check "locked row title" "Locked chat" "$OUT/12-locked-list.xml"
+tap_text "Locked chat" exact || true
+sleep 2
+shot 13-unlock-dialog 1
+dump_ui 13-unlock-dialog
+check "unlock dialog" "Unlock chat" "$OUT/13-unlock-dialog.xml"
+tap_text "PIN" exact || true; sleep 1; adb shell input text "1234" || true; sleep 1; kb_off
+tap_text "UNLOCK" exact || true
+sleep 3
+dump_ui 14-unlocked-open
+check "locked chat opens after pin" "Message" "$OUT/14-unlocked-open.xml"
+tap_text "←" exact || true
+sleep 2
+
+# ---- 7. status ----
+tap_text "STATUS" exact || true
+sleep 2
+dump_ui 15-status
+check "status title" "My status" "$OUT/15-status.xml"
+tap_text "My status" exact || true
+sleep 2
+dump_ui 16-status-new
+check "new status sheet" "NEW STATUS" "$OUT/16-status-new.xml"
+tap_text "Type your status" exact || true
+sleep 1; adb shell input text "Hello%sfrom%sAce" || true; sleep 1; kb_off
+tap_text "POST STATUS" exact || true
+sleep 3
+shot 17-status-posted 1
+dump_ui 17-status-posted
+check "status posted count" "1 update" "$OUT/17-status-posted.xml"
+
+# ---- 8. settings + app passcode lock ----
+tap_text "SETTINGS" exact || true
+sleep 3
+shot 18-settings 1
+dump_ui 18-settings
+check "settings title" "SETTINGS" "$OUT/18-settings.xml"
+check "settings username" "@$UA" "$OUT/18-settings.xml"
+check "settings save profile" "SAVE PROFILE" "$OUT/18-settings.xml"
+tap_text "SET PIN" exact || true
+sleep 2
+dump_ui 19-passcode-set
+check "passcode dialog" "Set app passcode" "$OUT/19-passcode-set.xml"
+tap_text "PIN" exact || true; sleep 1; adb shell input text "4321" || true; sleep 1; kb_off
+tap_text "SET PIN" exact || true
+sleep 2
+adb shell am force-stop "$PKG" || true
+sleep 1
+adb shell am start -W -n "$PKG/.MainActivity" > /dev/null 2>&1 || true
+sleep 4
+shot 20-lockgate 1
+dump_ui 20-lockgate
+check "app lock gate" "App locked" "$OUT/20-lockgate.xml"
+tap_text "Passcode" exact || true; sleep 1; adb shell input text "4321" || true; sleep 1; kb_off
+tap_text "UNLOCK" exact || true
+sleep 4
+dump_ui 21-unlocked-main
+check "unlocked to main" "CHATS" "$OUT/21-unlocked-main.xml"
+
+tap_text "CHATS" exact || true
+sleep 3
+shot 22-chats-list 1
+dump_ui 22-chats-list
+check "chat list shows B" "Pulse B" "$OUT/22-chats-list.xml"
+
+# ---- logs ----
+adb logcat -d | grep -i "FATAL EXCEPTION" > "$OUT/crash.txt" || true
+adb logcat -d > "$OUT/logcat.txt" || true
+PID=$(adb shell pidof "$PKG" | tr -d '\r' || true)
+echo "pid: $PID" > "$OUT/pid.txt"
+if [ -n "$PID" ]; then echo "app alive at end: YES" >> "$OUT/checks.txt"; else echo "app alive at end: NO" >> "$OUT/checks.txt"; fi
+if [ -s "$OUT/crash.txt" ]; then echo "crash: YES" >> "$OUT/checks.txt"; else echo "crash: NO" >> "$OUT/checks.txt"; fi
+echo "--- checks ---"; cat "$OUT/checks.txt" || true
+echo "--- taps ---"; cat "$OUT/taps.txt" || true
+if [ -s "$OUT/crash.txt" ]; then exit 1; fi
+exit 0
