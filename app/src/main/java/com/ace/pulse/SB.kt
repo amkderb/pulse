@@ -434,6 +434,20 @@ object SB {
         return out
     }
 
+    fun chatLinks(chatId: String): List<Message> {
+        val arr = ja(call("GET", "/rest/v1/pulse_messages?chat_id=eq.$chatId&deleted_for_all=eq.false&body=ilike.*http*&order=created_at.desc&limit=30&select=*"))
+        val out = mutableListOf<Message>()
+        for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { out.add(parseMessage(it)) }
+        return out
+    }
+
+    fun chatFiles(chatId: String): List<Message> {
+        val arr = ja(call("GET", "/rest/v1/pulse_messages?chat_id=eq.$chatId&kind=in.(file,voice)&order=created_at.desc&limit=30&select=*"))
+        val out = mutableListOf<Message>()
+        for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { out.add(parseMessage(it)) }
+        return out
+    }
+
     fun sendMessage(
         chatId: String,
         kind: String,

@@ -43,6 +43,16 @@ data class BroadcastList(val name: String, val ids: List<String>)
 
 data class ChatFolder(val id: String, val name: String, val chatIds: List<String>)
 
+data class CallInfo(
+    val callId: String,
+    val chatId: String,
+    val kind: String,
+    val outgoing: Boolean,
+    val peerName: String,
+    val status: String,
+    val startedAt: Long
+)
+
 object Store {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val main = Handler(Looper.getMainLooper())
@@ -64,6 +74,8 @@ object Store {
     val broadcastLists = mutableStateListOf<BroadcastList>()
     val folders = mutableStateListOf<ChatFolder>()
     val quickReplies = mutableStateListOf<String>()
+    val nicknames = mutableStateMapOf<String, String>()
+    var call by mutableStateOf<CallInfo?>(null)
     var openUnread by mutableStateOf(0)
     var textSize by mutableStateOf("default")
     val msgFontSize: TextUnit get() = when (textSize) { "small" -> 13.sp; "large" -> 18.sp; else -> 15.sp }
@@ -101,6 +113,7 @@ object Store {
         loadBroadcastLists()
         loadFolders()
         loadQuickReplies()
+        loadNicknames()
         if (started) return
         started = true
         realtime.start()
@@ -778,6 +791,57 @@ object Store {
         persistQuickReplies()
     }
 
+    private fun loadNicknames() {
+        nicknames.clear()
+        val raw = prefs.getString("nicknames", null) ?: return
+        try {
+            val o = JSONObject(raw)
+            val keys = o.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                val v = o.optString(k, "")
+                if (v.isNotBlank()) nicknames[k] = v
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    fun setNickname(chatId: String, nick: String) {
+        if (nick.isBlank()) nicknames.remove(chatId) else nicknames[chatId] = nick
+        val o = JSONObject()
+        for ((k, v) in nicknames) o.put(k, v)
+        prefs.edit().putString("nicknames", o.toString()).apply()
+    }
+
+    // ---------- calls ----------
+    private fun myCallName(): String = me?.displayName?.ifBlank { SB.username } ?: SB.username
+
+    fun startCall(chatId: String, kind: String) {
+        val chat = chats.firstOrNull { it.id == chatId } ?: return
+        val cid = UUID.randomUUID().toString()
+        call = CallInfo(cid, chatId, kind, true, chat.title(SB.uid), "ringing", 0L)
+        realtime.sendCall(chatId, cid, kind, "offer", myCallName())
+    }
+
+    fun acceptCall() {
+        val c = call ?: return
+        call = c.copy(status = "connected", startedAt = System.currentTimeMillis())
+        realtime.sendCall(c.chatId, c.callId, c.kind, "answer", myCallName())
+    }
+
+    fun declineCall() {
+        val c = call ?: return
+        realtime.sendCall(c.chatId, c.callId, c.kind, "decline", myCallName())
+        call = null
+    }
+
+    fun endCall() {
+        val c = call ?: return
+        realtime.sendCall(c.chatId, c.callId, c.kind, "end", myCallName())
+        call = null
+        toast(SB.appCtx, "Call ended")
+    }
+
     fun restoreBackup(jsonText: String, onDone: (Int, Int, String?) -> Unit) {
         scope.launch {
             var restored = 0
@@ -1078,6 +1142,29 @@ object Store {
     fun onBroadcast(payload: JSONObject) {
         val ev = payload.optString("event")
         val inner = payload.optJSONObject("payload") ?: return
+        if (ev == "call" || payload.optString("type") == "call") {
+            val from = inner.s("from")
+            if (from.isNotEmpty() && from != SB.uid) {
+                val cid = inner.s("chat_id")
+                val callId = inner.s("call_id")
+                val kind = inner.s("kind").ifBlank { "voice" }
+                val action = inner.s("action")
+                main.post {
+                    val cur = call
+                    when (action) {
+                        "offer" -> if (cur == null && callId.isNotEmpty()) {
+                            val chat = chats.firstOrNull { it.id == cid }
+                            val peer = chat?.title(SB.uid) ?: inner.s("name").ifBlank { "Someone" }
+                            call = CallInfo(callId, cid, kind, false, peer, "incoming", 0L)
+                        }
+                        "answer" -> if (cur != null && cur.callId == callId && cur.outgoing) call = cur.copy(status = "connected", startedAt = System.currentTimeMillis())
+                        "decline" -> if (cur != null && cur.callId == callId) { call = null; toast(SB.appCtx, "Call declined") }
+                        "end" -> if (cur != null && cur.callId == callId) { call = null; toast(SB.appCtx, "Call ended") }
+                    }
+                }
+            }
+            return
+        }
         if (ev == "typing" || payload.optString("type") == "typing") {
             val cid = inner.s("chat_id")
             val uid = inner.s("user_id")

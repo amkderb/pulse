@@ -348,9 +348,18 @@ tap_reveal "CREATE POLL" 3 || true
 sleep 5
 shot 09e-poll-sent 1
 dump_ui 09e-poll-sent
+if ! grep -qF "BestSport" "$OUT/09e-poll-sent.xml" 2>/dev/null; then
+  adb shell input swipe $((W / 2)) $((H * 62 / 100)) $((W / 2)) $((H * 46 / 100)) 250 || true
+  sleep 2
+  dump_ui 09e-poll-sent
+fi
 check "poll question shown" "BestSport" "$OUT/09e-poll-sent.xml"
 check "poll option shown" "Football" "$OUT/09e-poll-sent.xml"
-tap_text "Football" exact || true
+if ! tap_text "Football" exact; then
+  adb shell input swipe $((W / 2)) $((H * 62 / 100)) $((W / 2)) $((H * 46 / 100)) 250 || true
+  sleep 2
+  tap_text "Football" exact || true
+fi
 sleep 4
 dump_ui 09f-poll-voted
 if grep -qF 'text="1"' "$OUT/09f-poll-voted.xml" 2>/dev/null; then echo "poll vote counted: YES" >> "$OUT/checks.txt"; else echo "poll vote counted: NO" >> "$OUT/checks.txt"; fi
@@ -870,15 +879,65 @@ scroll_down; scroll_down; sleep 1
 tap_text "STARRED MESSAGES" exact || true
 sleep 4
 dump_ui 29f-starred-multi
-check "starred screen shows multi-starred" "On my way" "$OUT/29f-starred-multi.xml"
+if [ "$(grep -oF 'text="Hey B from Ace"' "$OUT/29f-starred-multi.xml" 2>/dev/null | wc -l)" -ge 2 ]; then echo "starred screen shows multi-starred: YES" >> "$OUT/checks.txt"; else echo "starred screen shows multi-starred: NO" >> "$OUT/checks.txt"; fi
 tap_text "←" exact || true
+sleep 2
+tap_text "CHATS" exact || true
+sleep 2
+
+# ---- 10a. voice / video call (2.0) ----
+tap_text "Pulse B" exact || true
+sleep 3
+tap_text "📞" exact || true
+sleep 2
+dump_ui 30-call-menu
+check "call menu voice" "VOICE CALL" "$OUT/30-call-menu.xml"
+check "call menu video" "VIDEO CALL" "$OUT/30-call-menu.xml"
+tap_text "VOICE CALL" exact || true
+sleep 2
+shot 30a-call-out 1
+dump_ui 30a-call-out
+check "call overlay voice" "VOICE CALL" "$OUT/30a-call-out.xml"
+check "call overlay calling" "Calling Pulse B..." "$OUT/30a-call-out.xml"
+check "call overlay cancel" "CANCEL CALL" "$OUT/30a-call-out.xml"
+tap_text "CANCEL CALL" exact || true
+sleep 2
+dump_ui 30b-call-ended
+check "call ended back in chat" "Message" "$OUT/30b-call-ended.xml"
+if grep -qF "CANCEL CALL" "$OUT/30b-call-ended.xml" 2>/dev/null; then echo "call overlay closed: NO" >> "$OUT/checks.txt"; else echo "call overlay closed: YES" >> "$OUT/checks.txt"; fi
+# ---- 10b. chat info: nickname, links, documents (2.0) ----
+tap_text "⋮" exact || true
+sleep 2
+tap_text "Chat info" exact || true
+sleep 3
+dump_ui 30c-chatinfo
+check "chat info header" "CONTACT INFO" "$OUT/30c-chatinfo.xml"
+check "chat info nickname field" "Nickname" "$OUT/30c-chatinfo.xml"
+tap_text "Nickname" exact || true
+sleep 1; adb shell input text "Bestie" || true; sleep 1; kb_off
+sleep 1
+tap_reveal "SAVE NICKNAME" 3 || true
+sleep 2
+shot 30d-nickname 1
+dump_ui 30d-nickname
+check "nickname saved in chat info" "Bestie" "$OUT/30d-nickname.xml"
+scroll_find "LINKS · 1" 30e-chatinfo-links 5 || true
+check "chat info links count" "LINKS · 1" "$OUT/30e-chatinfo-links.xml"
+check "chat info shows link message" "check https://pulse.app link" "$OUT/30e-chatinfo-links.xml"
+check "chat info documents section" "DOCUMENTS" "$OUT/30e-chatinfo-links.xml"
+tap_text "←" exact || true
+sleep 2
+dump_ui 30f-nickname-home
+check "nickname shown on home" "Bestie" "$OUT/30f-nickname-home.xml"
+
+tap_text "SETTINGS" exact || true
 sleep 2
 scroll_down; scroll_down; scroll_down; scroll_down; scroll_down; scroll_down; scroll_down; scroll_down; sleep 1
 dump_ui 26-settings-bottom
 check "settings restore backup button" "RESTORE BACKUP" "$OUT/26-settings-bottom.xml"
 check "settings delete account button" "DELETE ACCOUNT" "$OUT/26-settings-bottom.xml"
 check "settings delete account row" "Delete account removes your profile" "$OUT/26-settings-bottom.xml"
-check "settings version 1.9" "PULSE v1.9" "$OUT/26-settings-bottom.xml"
+check "settings version 2.0" "PULSE v2.0" "$OUT/26-settings-bottom.xml"
 
 # ---- API: delete account removes the login ----
 UC="pulsedel${RUN}"; PC="pulsepass123"

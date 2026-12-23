@@ -107,6 +107,8 @@ data class Chat(
     var unread: Int = 0
 ) {
     fun title(myId: String?): String {
+        val nick = Store.nicknames[id]
+        if (!nick.isNullOrBlank()) return nick
         if (kind == "group") return name.ifBlank { "Group" }
         val other = members.firstOrNull { it.id != myId }
         return other?.name() ?: name.ifBlank { "Chat" }

@@ -109,6 +109,7 @@ fun PulseRoot() {
             nav is Nav.Folders -> FoldersScreen()
             nav is Nav.QuickReplies -> QuickRepliesScreen()
         }
+        if (Store.call != null) CallOverlay()
     }
 }
 

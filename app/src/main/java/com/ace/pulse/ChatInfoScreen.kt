@@ -61,6 +61,8 @@ fun ChatInfoScreen(chatId: String) {
     val isGroup = chat.kind == "group"
     val other = chat.other(myId)
     var media by remember { mutableStateOf(listOf<Message>()) }
+    var links by remember { mutableStateOf(listOf<Message>()) }
+    var docs by remember { mutableStateOf(listOf<Message>()) }
     var viewer by remember { mutableStateOf<String?>(null) }
     var blocked by remember { mutableStateOf(false) }
     var addOpen by remember { mutableStateOf(false) }
@@ -99,6 +101,14 @@ fun ChatInfoScreen(chatId: String) {
         }
         try {
             media = withContext(Dispatchers.IO) { SB.chatMedia(chatId) }
+        } catch (_: Exception) {
+        }
+        try {
+            links = withContext(Dispatchers.IO) { SB.chatLinks(chatId) }
+        } catch (_: Exception) {
+        }
+        try {
+            docs = withContext(Dispatchers.IO) { SB.chatFiles(chatId) }
         } catch (_: Exception) {
         }
         if (other != null) {
@@ -178,6 +188,16 @@ fun ChatInfoScreen(chatId: String) {
                     }
                 }
             }
+            if (!isGroup && other != null) {
+                var nickEdit by remember(chatId) { mutableStateOf(Store.nicknames[chatId] ?: "") }
+                SectionTitle("NICKNAME")
+                PField(nickEdit, { nickEdit = it }, "Nickname", Modifier.fillMaxWidth())
+                Spacer(Modifier.height(6.dp))
+                PButton("SAVE NICKNAME", {
+                    Store.setNickname(chatId, nickEdit.trim())
+                    toast(ctx, if (nickEdit.isBlank()) "Nickname cleared" else "Nickname saved")
+                }, Modifier.fillMaxWidth(), color = C.Card2, textColor = C.Mint)
+            }
             SectionTitle("MEMBERS")
             for (m in chat.members) {
                 Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -236,6 +256,22 @@ fun ChatInfoScreen(chatId: String) {
                         if (row.size < 3) Spacer(Modifier.weight(1f))
                         if (row.size == 1) Spacer(Modifier.weight(1f))
                     }
+                }
+            }
+            SectionTitle("LINKS · " + links.size)
+            if (links.isEmpty()) {
+                Text("No links shared yet", color = C.Muted, fontSize = 12.sp)
+            } else {
+                for (m in links.take(10)) {
+                    Text(m.body.take(140), color = C.Mint, fontSize = 12.sp, modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp))
+                }
+            }
+            SectionTitle("DOCUMENTS · " + docs.size)
+            if (docs.isEmpty()) {
+                Text("No files or voice notes yet", color = C.Muted, fontSize = 12.sp)
+            } else {
+                for (m in docs.take(10)) {
+                    Text((m.mediaName ?: if (m.kind == "voice") "Voice note" else "File") + " · " + clock(parseTs(m.createdAt)), color = C.Text, fontSize = 12.sp, modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp))
                 }
             }
             if (!isGroup && other != null) {

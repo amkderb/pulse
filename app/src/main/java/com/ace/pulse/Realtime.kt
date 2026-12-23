@@ -162,6 +162,19 @@ class Realtime {
         }
     }
 
+    fun sendCall(chatId: String, callId: String, kind: String, action: String, fromName: String) {
+        val sock = ws ?: return
+        if (!joined) return
+        val uid = SB.uid ?: return
+        val inner = obj("chat_id" to chatId, "call_id" to callId, "kind" to kind, "action" to action, "from" to uid, "name" to fromName)
+        val payload = obj("type" to "broadcast", "event" to "call", "payload" to inner)
+        refN += 1
+        try {
+            sendRaw(sock, topic, "broadcast", payload, refN.toString())
+        } catch (_: Exception) {
+        }
+    }
+
     fun sendTyping(chatId: String) {
         val sock = ws ?: return
         if (!joined) return

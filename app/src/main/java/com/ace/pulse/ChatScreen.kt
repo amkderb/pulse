@@ -127,6 +127,7 @@ fun ChatScreen(chatId: String) {
     var nowTick by remember { mutableStateOf(System.currentTimeMillis()) }
     var quickOpen by remember { mutableStateOf(false) }
     var selecting by remember { mutableStateOf(false) }
+    var callMenuOpen by remember { mutableStateOf(false) }
     val picked = remember { mutableStateListOf<String>() }
 
     var recording by remember { mutableStateOf(false) }
@@ -340,6 +341,7 @@ fun ChatScreen(chatId: String) {
                 if (subtitle.isNotEmpty()) Text(subtitle, color = if (typing) C.Mint else C.Muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Text("🔍", fontSize = 17.sp, modifier = Modifier.clip(CircleShape).clickable { searchOpen = !searchOpen; if (!searchOpen) { searchQ = ""; searchFilter = "all" } }.padding(8.dp))
+            Text("📞", fontSize = 16.sp, modifier = Modifier.clip(CircleShape).clickable { callMenuOpen = true }.padding(6.dp))
             Box {
                 Text("⋮", fontSize = 22.sp, color = C.Text, modifier = Modifier.clip(CircleShape).clickable { menuOpen = true }.padding(horizontal = 10.dp, vertical = 4.dp))
                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }, containerColor = C.Card) {
@@ -586,6 +588,23 @@ fun ChatScreen(chatId: String) {
             }
             MenuRow("Delete", "🗑", color = C.Danger) { deleteFor = sel; selected = null }
         }
+    }
+
+    if (callMenuOpen) {
+        AlertDialog(
+            onDismissRequest = { callMenuOpen = false },
+            containerColor = C.Card,
+            title = { Text("START A CALL", color = C.Gold, fontWeight = FontWeight.Bold, fontSize = 16.sp) },
+            text = {
+                Column {
+                    Text("Ring " + chat.title(myId) + " on Pulse. Calls connect live on the realtime link.", color = C.Muted, fontSize = 12.sp)
+                    Spacer(Modifier.height(4.dp))
+                    MenuRow("VOICE CALL", "📞") { callMenuOpen = false; Store.startCall(chatId, "voice") }
+                    MenuRow("VIDEO CALL", "🎥") { callMenuOpen = false; Store.startCall(chatId, "video") }
+                }
+            },
+            confirmButton = { TextButton(onClick = { callMenuOpen = false }) { Text("CANCEL", color = C.Muted) } }
+        )
     }
 
     if (attachOpen) {
