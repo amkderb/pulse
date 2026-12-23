@@ -59,6 +59,22 @@ fun SettingsScreen() {
     var deleteOpen by remember { mutableStateOf(false) }
     var backupPath by remember { mutableStateOf<String?>(null) }
     var backupErr by remember { mutableStateOf<String?>(null) }
+    var restoreMsg by remember { mutableStateOf<String?>(null) }
+    var restoreErr by remember { mutableStateOf<String?>(null) }
+    val pickBackup = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            restoreMsg = null
+            restoreErr = null
+            try {
+                val txt = ctx.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() } ?: ""
+                Store.restoreBackup(txt) { n, skipped, err ->
+                    if (err != null) restoreErr = err else restoreMsg = "Restored $n messages" + (if (skipped > 0) " · $skipped skipped" else "")
+                }
+            } catch (e: Exception) {
+                restoreErr = e.message ?: "Could not read file"
+            }
+        }
+    }
     val pickAvatar = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         Store.pickingFile = false
         if (uri != null) {
@@ -185,7 +201,7 @@ fun SettingsScreen() {
         }
         SectionTitle("BACKUP")
         CardBox {
-            Text("Messages live in your Supabase cloud and sync to any phone you sign in on. You can also export a copy of your chats to a file.", color = C.Muted, fontSize = 12.sp)
+            Text("Messages live in your Supabase cloud and sync to any phone you sign in on. Export a copy of your chats to a file, or restore your own messages from one.", color = C.Muted, fontSize = 12.sp)
             Spacer(Modifier.height(8.dp))
             PButton("EXPORT BACKUP", {
                 backupPath = null
@@ -197,6 +213,18 @@ fun SettingsScreen() {
             }, Modifier.fillMaxWidth(), color = C.Card2, textColor = C.Text)
             if (backupPath != null) Text("Saved: " + backupPath, color = C.Mint, fontSize = 11.sp, modifier = Modifier.padding(top = 6.dp))
             if (backupErr != null) Text(backupErr ?: "", color = C.Danger, fontSize = 11.sp, modifier = Modifier.padding(top = 6.dp))
+            Spacer(Modifier.height(6.dp))
+            PButton("RESTORE BACKUP", {
+                restoreMsg = null
+                restoreErr = null
+                try {
+                    pickBackup.launch(arrayOf("*/*"))
+                } catch (e: Exception) {
+                    restoreErr = e.message ?: "Could not open file picker"
+                }
+            }, Modifier.fillMaxWidth(), color = C.Card2, textColor = C.Text)
+            if (restoreMsg != null) Text(restoreMsg ?: "", color = C.Mint, fontSize = 11.sp, modifier = Modifier.padding(top = 6.dp))
+            if (restoreErr != null) Text(restoreErr ?: "", color = C.Danger, fontSize = 11.sp, modifier = Modifier.padding(top = 6.dp))
         }
         SectionTitle("ABOUT")
         CardBox {

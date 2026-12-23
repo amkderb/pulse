@@ -34,6 +34,8 @@ sealed class Nav {
 
 data class ScheduledMsg(val id: String, val chatId: String, val body: String, val at: Long, val replyTo: String? = null)
 
+data class MsgReminder(val id: String, val chatId: String, val chatTitle: String, val text: String, val at: Long)
+
 object Store {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val main = Handler(Looper.getMainLooper())
@@ -51,6 +53,7 @@ object Store {
     val typing = mutableStateMapOf<String, TypingInfo>()
     val drafts = mutableStateMapOf<String, String>()
     val scheduled = mutableStateListOf<ScheduledMsg>()
+    val reminders = mutableStateListOf<MsgReminder>()
     var openUnread by mutableStateOf(0)
     var textSize by mutableStateOf("default")
     val msgFontSize: TextUnit get() = when (textSize) { "small" -> 13.sp; "large" -> 18.sp; else -> 15.sp }
@@ -84,6 +87,7 @@ object Store {
         if (!SB.loggedIn) return
         textSize = prefs.getString("text_size", "default") ?: "default"
         loadScheduled()
+        loadReminders()
         if (started) return
         started = true
         realtime.start()
@@ -120,6 +124,7 @@ object Store {
                     openChatId?.let { loadOpen(it, true) }
                     ensureBackgroundTick()
                     checkScheduled()
+                    checkReminders()
                 } catch (_: Exception) {
                 }
             }
@@ -583,6 +588,97 @@ object Store {
             send(s.chatId, "text", s.body, replyTo = s.replyTo) { err -> if (err != null) toast(SB.appCtx, "Scheduled message not sent: " + err) }
         }
         persistScheduled()
+    }
+
+    private fun loadReminders() {
+        try {
+            val arr = ja(prefs.getString("msg_reminders", "[]"))
+            val list = ArrayList<MsgReminder>()
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val id = o.s("id"); val chatId = o.s("chat_id"); val text = o.s("text"); val at = o.optLong("at", 0L)
+                if (id.isNotBlank() && chatId.isNotBlank() && text.isNotBlank() && at > 0L) list.add(MsgReminder(id, chatId, o.s("title"), text, at))
+            }
+            reminders.clear()
+            reminders.addAll(list)
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun persistReminders() {
+        try {
+            val arr = JSONArray()
+            for (r in reminders) arr.put(obj("id" to r.id, "chat_id" to r.chatId, "title" to r.chatTitle, "text" to r.text, "at" to r.at))
+            prefs.edit().putString("msg_reminders", arr.toString()).apply()
+        } catch (_: Exception) {
+        }
+    }
+
+    fun addReminder(chatId: String, chatTitle: String, text: String, at: Long) {
+        val body = text.trim().ifBlank { "[message]" }
+        reminders.add(MsgReminder(UUID.randomUUID().toString(), chatId, chatTitle, body.take(160), at))
+        persistReminders()
+    }
+
+    fun cancelReminder(id: String) {
+        reminders.removeAll { it.id == id }
+        persistReminders()
+    }
+
+    private fun checkReminders() {
+        if (reminders.isEmpty()) return
+        val now = System.currentTimeMillis()
+        val due = reminders.filter { it.at <= now }
+        if (due.isEmpty()) return
+        for (r in due) {
+            reminders.removeAll { it.id == r.id }
+            try {
+                Notify.message(SB.appCtx, r.chatId, "Reminder · " + r.chatTitle, r.text)
+                android.util.Log.i("Pulse", "reminder fired " + r.id)
+            } catch (_: Exception) {
+            }
+        }
+        persistReminders()
+    }
+
+    fun restoreBackup(jsonText: String, onDone: (Int, Int, String?) -> Unit) {
+        scope.launch {
+            var restored = 0
+            var skipped = 0
+            try {
+                val root = JSONObject(jsonText)
+                val arr = root.optJSONArray("chats") ?: JSONArray()
+                withContext(Dispatchers.IO) {
+                    for (i in 0 until arr.length()) {
+                        val co = arr.optJSONObject(i) ?: continue
+                        val cid = co.s("id")
+                        val chat = chats.firstOrNull { it.id == cid } ?: continue
+                        val existing = try { SB.loadMessages(chat.id) } catch (_: Exception) { emptyList() }
+                        val have = HashSet<String>()
+                        for (m in existing) have.add(m.body + "|" + m.createdAt)
+                        val msgs = co.optJSONArray("messages") ?: continue
+                        for (j in 0 until msgs.length()) {
+                            val mo = msgs.optJSONObject(j) ?: continue
+                            val from = mo.s("from")
+                            val kind = mo.s("kind").ifBlank { "text" }
+                            val body = mo.s("body")
+                            val createdAt = mo.s("created_at")
+                            if (from != "me" || kind != "text" || body.isBlank() || createdAt.isBlank()) { skipped++; continue }
+                            if (!have.add(body + "|" + createdAt)) { skipped++; continue }
+                            try {
+                                SB.restoreMessage(chat.id, body, createdAt)
+                                restored++
+                            } catch (_: Exception) {
+                                skipped++
+                            }
+                        }
+                    }
+                }
+                onDone(restored, skipped, null)
+            } catch (e: Exception) {
+                onDone(restored, skipped, e.message ?: "Restore failed")
+            }
+        }
     }
 
     fun exportChat(chatId: String, onDone: (String?, String?) -> Unit = { _, _ -> }) {

@@ -119,6 +119,7 @@ fun ChatScreen(chatId: String) {
     var laterOpen by remember { mutableStateOf(false) }
     var stickerPack by remember { mutableStateOf(0) }
     var infoFor by remember { mutableStateOf<Message?>(null) }
+    var remindFor by remember { mutableStateOf<Message?>(null) }
     var searchQ by remember { mutableStateOf("") }
     var imgOpen by remember { mutableStateOf<String?>(null) }
     var lastTyping by remember { mutableStateOf(0L) }
@@ -527,6 +528,7 @@ fun ChatScreen(chatId: String) {
             if (!sel.deletedForAll) {
                 MenuRow("Message info", "ℹ") { infoFor = sel; selected = null }
             }
+            MenuRow("Remind me", "⏰") { remindFor = sel; selected = null }
             if (sel.senderId == SB.uid && sel.kind == "text" && !sel.deletedForAll) {
                 MenuRow("Edit", "✏") { editFor = sel; selected = null }
             }
@@ -586,6 +588,42 @@ fun ChatScreen(chatId: String) {
                 }
             },
             confirmButton = { TextButton(onClick = { laterOpen = false }) { Text("CLOSE", color = C.Muted) } }
+        )
+    }
+
+    val rem = remindFor
+    if (rem != null) {
+        val rpresets = listOf(
+            "In 1 minute" to (System.currentTimeMillis() + 60_000L),
+            "In 1 hour" to (System.currentTimeMillis() + 3_600_000L),
+            "Tomorrow 9:00" to run {
+                val cal = java.util.Calendar.getInstance()
+                cal.add(java.util.Calendar.DAY_OF_YEAR, 1)
+                cal.set(java.util.Calendar.HOUR_OF_DAY, 9)
+                cal.set(java.util.Calendar.MINUTE, 0)
+                cal.set(java.util.Calendar.SECOND, 0)
+                cal.set(java.util.Calendar.MILLISECOND, 0)
+                cal.timeInMillis
+            }
+        )
+        AlertDialog(
+            onDismissRequest = { remindFor = null },
+            containerColor = C.Card,
+            title = { Text("Remind me", color = C.Text, fontWeight = FontWeight.Bold) },
+            text = {
+                Column {
+                    Text(rem.body.ifBlank { "[message]" }.take(120), color = C.Muted, fontSize = 13.sp)
+                    Spacer(Modifier.height(8.dp))
+                    for ((label, at) in rpresets) {
+                        MenuRow(label, "⏰") {
+                            Store.addReminder(chatId, chat.title(SB.uid), rem.body, at)
+                            remindFor = null
+                            toast(ctx, "Reminder set for " + clock(at))
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { remindFor = null }) { Text("CLOSE", color = C.Muted) } }
         )
     }
 

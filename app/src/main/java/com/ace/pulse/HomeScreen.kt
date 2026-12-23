@@ -32,6 +32,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -218,6 +219,7 @@ private fun ChatsTab() {
     var pinFor by remember { mutableStateOf<Chat?>(null) }
     var setPinFor by remember { mutableStateOf<Chat?>(null) }
     var clearFor by remember { mutableStateOf<Chat?>(null) }
+    var broadcastOpen by remember { mutableStateOf(false) }
 
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 8.dp, top = 14.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -233,6 +235,7 @@ private fun ChatsTab() {
                 for (c in Store.chats) if (c.unread > 0) Store.markRead(c.id)
             }.padding(10.dp))
             Text("🔍", fontSize = 18.sp, modifier = Modifier.clip(CircleShape).clickable { showSearch = !showSearch }.padding(10.dp))
+            Text("📣", fontSize = 15.sp, modifier = Modifier.clip(CircleShape).clickable { broadcastOpen = true }.padding(8.dp))
             Text("＋", fontSize = 24.sp, color = C.Emerald, fontWeight = FontWeight.Bold, modifier = Modifier.clip(CircleShape).clickable { Store.tab = 2 }.padding(horizontal = 12.dp, vertical = 4.dp))
         }
         if (showSearch) {
@@ -359,4 +362,47 @@ private fun ChatsTab() {
             Store.patchSettings(cfc.id, obj("cleared_before" to nowIso())) { Store.updateChat(cfc.id) { it.copy(lastMessage = null, unread = 0) } }
         }, onDismiss = { clearFor = null })
     }
+    if (broadcastOpen) BroadcastDialog(onDismiss = { broadcastOpen = false })
+}
+
+@Composable
+fun BroadcastDialog(onDismiss: () -> Unit) {
+    val myId = SB.uid
+    val targets = Store.chats.filter { it.kind == "dm" && !it.locked && it.other(myId) != null }
+    val picked = remember { mutableStateListOf<String>() }
+    var text by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = C.Card,
+        title = { Text("NEW BROADCAST", color = C.Gold, fontWeight = FontWeight.Bold, fontSize = 16.sp) },
+        text = {
+            Column {
+                Text("Pick who gets it. Each person gets a private DM.", color = C.Muted, fontSize = 12.sp)
+                Spacer(Modifier.height(6.dp))
+                if (targets.isEmpty()) Text("No DM chats yet", color = C.Muted, fontSize = 13.sp)
+                for (c in targets) {
+                    val sel = c.id in picked
+                    Row(Modifier.fillMaxWidth().clickable { if (sel) picked.remove(c.id) else picked.add(c.id) }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(if (sel) "☑" else "☐", color = if (sel) C.Emerald else C.Muted, fontSize = 16.sp)
+                        Spacer(Modifier.width(8.dp))
+                        Text(c.title(myId), color = C.Text, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                PField(text, { text = it }, "Message", Modifier.fillMaxWidth())
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                val body = text.trim()
+                if (body.isNotEmpty() && picked.isNotEmpty()) {
+                    val n = picked.size
+                    for (id in picked.toList()) Store.send(id, "text", body)
+                    toast(SB.appCtx, "Broadcast sent to $n " + (if (n == 1) "chat" else "chats"))
+                    onDismiss()
+                }
+            }) { Text("SEND BROADCAST", color = C.Emerald, fontWeight = FontWeight.Bold) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("CANCEL", color = C.Muted) } }
+    )
 }

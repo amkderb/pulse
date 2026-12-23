@@ -452,6 +452,17 @@ object SB {
         return parseMessage(row)
     }
 
+    fun restoreMessage(chatId: String, body: String, createdAt: String): Message {
+        val o = obj(
+            "chat_id" to chatId, "sender_id" to uid, "kind" to "text", "body" to body,
+            "created_at" to createdAt, "client_tag" to UUID.randomUUID().toString()
+        )
+        val res = call("POST", "/rest/v1/pulse_messages", o.toString())
+        val arr = ja(res)
+        val row = arr.optJSONObject(0) ?: throw ApiException(500, "Message not restored")
+        return parseMessage(row)
+    }
+
     fun editMessage(id: String, body: String) {
         call("PATCH", "/rest/v1/pulse_messages?id=eq.$id", obj("body" to body, "edited_at" to nowIso()).toString())
     }

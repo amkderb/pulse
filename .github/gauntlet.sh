@@ -404,6 +404,7 @@ dump_ui 09g-msg-sheet
 check "message sheet star" "Star" "$OUT/09g-msg-sheet.xml"
 check "message sheet pin" "Pin message" "$OUT/09g-msg-sheet.xml"
 check "message sheet info" "Message info" "$OUT/09g-msg-sheet.xml"
+check "message sheet remind" "Remind me" "$OUT/09g-msg-sheet.xml"
 tap_text "Message info" exact || true
 sleep 2
 dump_ui 09g2-msg-info
@@ -412,6 +413,17 @@ check "msg info shows member" "Pulse B" "$OUT/09g2-msg-info.xml"
 if grep -qE "Not delivered yet|Delivered|Seen ·" "$OUT/09g2-msg-info.xml" 2>/dev/null; then echo "msg info status line: YES" >> "$OUT/checks.txt"; else echo "msg info status line: NO" >> "$OUT/checks.txt"; fi
 tap_text "CLOSE" exact || true
 sleep 1
+# ---- 5d. remind me (1.6) ----
+long_press_text "Hey B from Ace" || true
+sleep 2
+tap_text "Remind me" exact || true
+sleep 2
+dump_ui 09r-remind-dialog
+check "remind dialog" "Remind me" "$OUT/09r-remind-dialog.xml"
+check "remind preset 1 minute" "In 1 minute" "$OUT/09r-remind-dialog.xml"
+check "remind preset tomorrow" "Tomorrow 9:00" "$OUT/09r-remind-dialog.xml"
+tap_text "In 1 minute" exact || true
+sleep 2
 long_press_text "Hey B from Ace" || true
 sleep 2
 tap_text "Pin message" exact || true
@@ -535,6 +547,25 @@ shot 22-chats-list 1
 dump_ui 22-chats-list
 check "chat list shows B" "Pulse B" "$OUT/22-chats-list.xml"
 
+# ---- 8a1. broadcast (1.6) ----
+tap_text "📣" exact || true
+sleep 2
+dump_ui 22g-broadcast
+check "broadcast dialog" "NEW BROADCAST" "$OUT/22g-broadcast.xml"
+check "broadcast lists B" "Pulse B" "$OUT/22g-broadcast.xml"
+tap_text "Pulse B" exact || true
+sleep 1
+tap_text "Message" exact || true
+sleep 1; adb shell input text "broadcastone" || true; sleep 1; kb_off
+tap_text "SEND BROADCAST" exact || true
+sleep 4
+BR="NO"
+if [ -n "$BChat" ]; then
+  R=$(curl -s "$URL/rest/v1/pulse_messages?chat_id=eq.$BChat&select=body&order=created_at.desc&limit=10" -H "apikey: $ANON" -H "Authorization: Bearer $TB")
+  if echo "$R" | grep -qF "broadcastone"; then BR="YES"; fi
+fi
+if [ "$BR" = "YES" ]; then echo "broadcast reached B: YES" >> "$OUT/checks.txt"; else echo "broadcast reached B: NO" >> "$OUT/checks.txt"; fi
+
 # ---- 8a2. draft shown on home (1.3) ----
 tap_text "Pulse B" exact || true
 sleep 3
@@ -602,7 +633,8 @@ tap_text "←" exact || true
 sleep 2
 scroll_down; scroll_down; scroll_down; scroll_down; scroll_down; scroll_down; scroll_down; scroll_down; sleep 1
 dump_ui 26-settings-bottom
-check "settings version 1.5" "PULSE v1.5" "$OUT/26-settings-bottom.xml"
+check "settings restore backup button" "RESTORE BACKUP" "$OUT/26-settings-bottom.xml"
+check "settings version 1.6" "PULSE v1.6" "$OUT/26-settings-bottom.xml"
 
 # ---- API: delete account removes the login ----
 UC="pulsedel${RUN}"; PC="pulsepass123"
@@ -622,6 +654,7 @@ fi
 # ---- logs ----
 adb logcat -d | grep -i "FATAL EXCEPTION" > "$OUT/crash.txt" || true
 adb logcat -d > "$OUT/logcat.txt" || true
+if grep -qF "reminder fired" "$OUT/logcat.txt" 2>/dev/null; then echo "reminder fired after 1 minute: YES" >> "$OUT/checks.txt"; else echo "reminder fired after 1 minute: NO" >> "$OUT/checks.txt"; fi
 PID=$(adb shell pidof "$PKG" | tr -d '\r' || true)
 echo "pid: $PID" > "$OUT/pid.txt"
 if [ -n "$PID" ]; then echo "app alive at end: YES" >> "$OUT/checks.txt"; else echo "app alive at end: NO" >> "$OUT/checks.txt"; fi
