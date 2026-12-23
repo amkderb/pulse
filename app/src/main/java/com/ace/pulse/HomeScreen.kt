@@ -1,0 +1,351 @@
+package com.ace.pulse
+
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+@Composable
+fun HomeScreen() {
+    val ctx = LocalContext.current
+    val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    LaunchedEffect(Unit) {
+        if (Build.VERSION.SDK_INT >= 33) {
+            val ok = ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+            if (!ok) {
+                try {
+                    permLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                } catch (_: Exception) {
+                }
+            }
+        }
+    }
+    BackHandler(enabled = Store.tab != 0) { Store.tab = 0 }
+    Column(Modifier.fillMaxSize().background(C.Bg)) {
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            when (Store.tab) {
+                0 -> ChatsTab()
+                1 -> StatusScreen()
+                2 -> PeopleScreen()
+                else -> SettingsScreen()
+            }
+        }
+        BottomBar()
+    }
+}
+
+@Composable
+private fun BottomBar() {
+    Row(Modifier.fillMaxWidth().background(C.Card).border(1.dp, C.Border).padding(vertical = 6.dp)) {
+        val tabs = listOf(Triple("CHATS", "💬", 0), Triple("STATUS", "◎", 1), Triple("PEOPLE", "🔍", 2), Triple("SETTINGS", "⚙", 3))
+        for ((label, icon, idx) in tabs) {
+            val on = Store.tab == idx
+            Column(Modifier.weight(1f).clickable { Store.tab = idx }.padding(vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(icon, fontSize = 18.sp, color = if (on) C.Emerald else C.Muted)
+                Text(label, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp, color = if (on) C.Emerald else C.Muted)
+            }
+        }
+    }
+}
+
+fun timeLabel(iso: String?): String {
+    val ts = parseTs(iso)
+    if (ts <= 0L) return ""
+    val now = System.currentTimeMillis()
+    return if (now - ts < 86400000L) clock(ts) else SimpleDateFormat("dd/MM", Locale.getDefault()).format(Date(ts))
+}
+
+fun previewOf(chat: Chat): String {
+    val lm = chat.lastMessage ?: return "No messages yet"
+    val prefix = if (lm.senderId == SB.uid) "You: " else ""
+    if (lm.deletedForAll) return "$prefix" + "This message was deleted"
+    return prefix + when (lm.kind) {
+        "image" -> "Photo"
+        "voice" -> "Voice note"
+        "file" -> lm.mediaName ?: "File"
+        "sticker" -> lm.body
+        "gif" -> "GIF"
+        else -> lm.body
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun ChatRow(chat: Chat, onClick: () -> Unit, onLongPress: () -> Unit) {
+    val myId = SB.uid
+    val other = chat.other(myId)
+    val online = other != null && Store.online[other.id] == true
+    val typ = Store.typing[chat.id]
+    val isTyping = typ != null && System.currentTimeMillis() - typ.at < 5000
+    Row(
+        Modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClick = onLongPress).padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box {
+            if (chat.kind == "group") Avatar(chat.title(myId), chat.iconPath, chat.id, 50.dp)
+            else UserAvatar(other, chat.title(myId), other?.id ?: chat.id, 50.dp)
+            if (online) Box(Modifier.align(Alignment.BottomEnd).size(13.dp).clip(CircleShape).background(C.Bg).border(2.dp, C.Emerald, CircleShape))
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(chat.title(myId), color = C.Text, fontWeight = FontWeight.Bold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                chat.lastMessage?.let { Text(timeLabel(it.createdAt), color = C.Dim, fontSize = 11.sp) }
+            }
+            Spacer(Modifier.height(2.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (isTyping) {
+                    Text("typing...", color = C.Mint, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                } else {
+                    Text(previewOf(chat), color = C.Muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                }
+                if (chat.muted) Text(" 🔇", fontSize = 11.sp)
+                if (chat.unread > 0) {
+                    Spacer(Modifier.width(6.dp))
+                    Box(Modifier.clip(RoundedCornerShape(10.dp)).background(C.Emerald).padding(horizontal = 7.dp, vertical = 2.dp)) {
+                        Text("${chat.unread}", color = C.Ink, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun LockedChatRow(chat: Chat, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable { onClick() }.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(50.dp).clip(CircleShape).background(C.Card2), contentAlignment = Alignment.Center) {
+            Text("🔒", fontSize = 20.sp)
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text("Locked chat", color = C.Text, fontWeight = FontWeight.Bold, fontSize = 15.sp, modifier = Modifier.blur(5.dp))
+            Text("Tap to unlock", color = C.Muted, fontSize = 12.sp)
+        }
+        Text("🔒", fontSize = 15.sp)
+    }
+}
+
+@Composable
+fun SetPinDialog(title: String, hint: String, onDismiss: () -> Unit, onOk: (String) -> Boolean) {
+    var pin by remember { mutableStateOf("") }
+    var err by remember { mutableStateOf<String?>(null) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = C.Card,
+        title = { Text(title, color = C.Text, fontWeight = FontWeight.Bold) },
+        text = {
+            Column {
+                Text(hint, color = C.Muted, fontSize = 13.sp)
+                Spacer(Modifier.height(10.dp))
+                PField(pin, { pin = it.filter { ch -> ch.isDigit() }.take(6); err = null }, "PIN", Modifier.fillMaxWidth(), keyboardType = KeyboardType.NumberPassword, password = true)
+                if (err != null) Text(err ?: "", color = C.Danger, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                if (pin.length < 4) {
+                    err = "Use 4 to 6 digits"
+                } else if (onOk(pin)) {
+                    onDismiss()
+                } else {
+                    err = "Could not set PIN"
+                }
+            }) { Text("SET PIN", color = C.Emerald, fontWeight = FontWeight.Bold) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("CANCEL", color = C.Muted) } }
+    )
+}
+
+@Composable
+private fun ChatsTab() {
+    val myId = SB.uid
+    var query by remember { mutableStateOf("") }
+    var showSearch by remember { mutableStateOf(false) }
+    var showArchived by remember { mutableStateOf(false) }
+    var sheetChat by remember { mutableStateOf<Chat?>(null) }
+    var pinFor by remember { mutableStateOf<Chat?>(null) }
+    var setPinFor by remember { mutableStateOf<Chat?>(null) }
+    var clearFor by remember { mutableStateOf<Chat?>(null) }
+
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 8.dp, top = 14.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("PULSE", color = C.Gold, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold, fontSize = 26.sp, letterSpacing = 4.sp)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(8.dp).clip(CircleShape).background(if (Store.rtConnected) C.Emerald else C.Gold))
+                    Spacer(Modifier.width(6.dp))
+                    Text(if (Store.rtConnected) "Live · synced" else "Connecting...", color = C.Muted, fontSize = 11.sp)
+                }
+            }
+            Text("🔍", fontSize = 18.sp, modifier = Modifier.clip(CircleShape).clickable { showSearch = !showSearch }.padding(10.dp))
+            Text("＋", fontSize = 24.sp, color = C.Emerald, fontWeight = FontWeight.Bold, modifier = Modifier.clip(CircleShape).clickable { Store.tab = 2 }.padding(horizontal = 12.dp, vertical = 4.dp))
+        }
+        if (showSearch) {
+            PField(query, { query = it }, "Search chats", Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp))
+        }
+        val active = Store.chats.filter { !it.archived && (!it.locked || Store.unlocked[it.id] == true) }
+        val lockedList = Store.chats.filter { !it.archived && it.locked && Store.unlocked[it.id] != true }
+        val archivedList = Store.chats.filter { it.archived }
+        val q = query.trim().lowercase()
+        val filtered = active.filter { c ->
+            q.isEmpty() || c.title(myId).lowercase().contains(q) || (c.lastMessage?.body ?: "").lowercase().contains(q) || c.members.any { it.name().lowercase().contains(q) || it.username.lowercase().contains(q) }
+        }
+        val pinned = filtered.filter { it.pinned }
+        val rest = filtered.filter { !it.pinned }
+
+        if (Store.chats.isEmpty() && q.isEmpty()) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    EmptyState("No chats yet", "Find people by @username and start chatting")
+                    PButton("FIND PEOPLE", { Store.tab = 2 }, Modifier.padding(horizontal = 30.dp))
+                }
+            }
+        } else {
+            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp)) {
+                if (pinned.isNotEmpty()) {
+                    item { SectionTitle("PINNED") }
+                    items(pinned, key = { "p-" + it.id }) { c -> ChatRow(c, { Store.openChat(c.id) }, { sheetChat = c }) }
+                }
+                if (rest.isNotEmpty()) {
+                    if (pinned.isNotEmpty()) item { SectionTitle("ALL CHATS") }
+                    items(rest, key = { it.id }) { c -> ChatRow(c, { Store.openChat(c.id) }, { sheetChat = c }) }
+                }
+                if (q.isEmpty() && lockedList.isNotEmpty()) {
+                    item { SectionTitle("LOCKED · ${lockedList.size}") }
+                    items(lockedList, key = { "l-" + it.id }) { c -> LockedChatRow(c) { pinFor = c } }
+                }
+                if (q.isEmpty() && archivedList.isNotEmpty()) {
+                    item {
+                        Row(Modifier.fillMaxWidth().clickable { showArchived = !showArchived }.padding(horizontal = 18.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text("📦", fontSize = 15.sp)
+                            Spacer(Modifier.width(8.dp))
+                            Text("Archived (${archivedList.size})", color = C.Muted, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                            Spacer(Modifier.weight(1f))
+                            Text(if (showArchived) "▲" else "▼", color = C.Dim, fontSize = 12.sp)
+                        }
+                    }
+                    if (showArchived) {
+                        items(archivedList, key = { "a-" + it.id }) { c -> ChatRow(c, { Store.openChat(c.id) }, { sheetChat = c }) }
+                    }
+                }
+                if (q.isNotEmpty() && filtered.isEmpty()) {
+                    item {
+                        Box(Modifier.fillMaxWidth().padding(30.dp), contentAlignment = Alignment.Center) {
+                            Text("No chats match \"$q\"", color = C.Muted)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    val sc = sheetChat
+    if (sc != null) {
+        BottomSheet(title = sc.title(myId)) {
+            MenuRow(if (sc.pinned) "Unpin chat" else "Pin chat", "📌") {
+                val next = !sc.pinned
+                Store.patchSettings(sc.id, obj("pinned" to next)) { Store.updateChat(sc.id) { it.copy(pinned = next) } }
+                sheetChat = null
+            }
+            MenuRow(if (sc.muted) "Unmute" else "Mute notifications", "🔕") {
+                val next = !sc.muted
+                Store.patchSettings(sc.id, obj("muted" to next)) { Store.updateChat(sc.id) { it.copy(muted = next) } }
+                sheetChat = null
+            }
+            MenuRow(if (sc.archived) "Unarchive" else "Archive", "📦") {
+                val next = !sc.archived
+                Store.patchSettings(sc.id, obj("archived" to next)) { Store.updateChat(sc.id) { it.copy(archived = next) } }
+                sheetChat = null
+            }
+            MenuRow(if (sc.locked) "Remove lock" else "Lock chat", "🔒") {
+                val c = sc
+                sheetChat = null
+                if (c.locked) pinFor = c else setPinFor = c
+            }
+            MenuRow("Mark as read", "✓") {
+                Store.markRead(sc.id)
+                sheetChat = null
+            }
+            MenuRow("Chat info", "ℹ") {
+                sheetChat = null
+                Store.nav = Nav.ChatInfo(sc.id)
+            }
+            MenuRow("Clear chat", "🧹", color = C.Danger) {
+                clearFor = sc
+                sheetChat = null
+            }
+        }
+    }
+
+    val pfc = pinFor
+    if (pfc != null) {
+        PinDialog(title = "Unlock chat", hint = "Enter the PIN for this chat", onDismiss = { pinFor = null }, onOk = { pin ->
+            if (Store.chatPinOk(pfc, pin)) {
+                Store.unlocked[pfc.id] = true
+                true
+            } else false
+        })
+    }
+    val spc = setPinFor
+    if (spc != null) {
+        SetPinDialog(title = "Lock chat", hint = "Choose a 4-6 digit PIN. The chat moves into the Locked section.", onDismiss = { setPinFor = null }, onOk = { pin ->
+            val h = pinHash(pin)
+            Store.patchSettings(spc.id, obj("locked" to true, "lock_pin" to h)) { Store.updateChat(spc.id) { it.copy(locked = true, pinHash = h) } }
+            true
+        })
+    }
+    val cfc = clearFor
+    if (cfc != null) {
+        ConfirmDialog(title = "Clear chat?", body = "Messages will be hidden from your side only.", confirm = "CLEAR", onConfirm = {
+            Store.patchSettings(cfc.id, obj("cleared_before" to nowIso())) { Store.updateChat(cfc.id) { it.copy(lastMessage = null, unread = 0) } }
+        }, onDismiss = { clearFor = null })
+    }
+}
