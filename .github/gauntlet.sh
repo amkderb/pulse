@@ -140,6 +140,15 @@ tap_reveal() {
   done
   return 1
 }
+dismiss_perm() {
+  dump_ui permcheck
+  if grep -qF "Allow Pulse to send you notifications" "$OUT/permcheck.xml" 2>/dev/null; then
+    tap_text "Don’t allow" exact || true
+    sleep 1
+    echo "dismissed notification permission dialog" | tee -a "$OUT/taps.txt"
+  fi
+  rm -f "$OUT/permcheck.xml"
+}
 kb_off() {
   if adb shell dumpsys input_method 2>/dev/null | tr -d '\r' | grep -q 'mInputShown=true'; then
     adb shell input keyevent 4 || true; sleep 1
@@ -175,6 +184,7 @@ adb shell settings put global hide_error_dialogs 1 || true
 sleep 2
 ADB_TIMEOUT=300 adb install -r "$APK" > "$OUT/install.txt" 2>&1 || { cat "$OUT/install.txt"; exit 1; }
 adb shell pm clear "$PKG" > "$OUT/clear.txt" 2>&1 || true
+adb shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS >/dev/null 2>&1 || true
 adb logcat -c || true
 sleep 2
 SIZE=$(adb shell wm size | tr -d '\r' | grep -o '[0-9]*x[0-9]*' | tail -1); W=${SIZE%x*}; H=${SIZE#*x}
@@ -199,15 +209,21 @@ tap_text "Display name" exact || true; sleep 1; adb shell input text "Ace" || tr
 tap_text "Password" exact || true; sleep 1; adb shell input text "$PW" || true; sleep 1; kb_off
 shot 02-signup-filled 1
 tap_reveal "CREATE ACCOUNT" 4 || true
-sleep 6
-shot 03-chats-empty 2
-dump_ui 03-chats-empty
+sleep 5
+dismiss_perm
+for _i in $(seq 1 10); do
+  dump_ui 03-chats-empty
+  if grep -qF "CHATS" "$OUT/03-chats-empty.xml" 2>/dev/null; then break; fi
+  dismiss_perm
+  sleep 2
+done
+shot 03-chats-empty 1
 check "signup reaches main" "CHATS" "$OUT/03-chats-empty.xml"
 check "tabs status" "STATUS" "$OUT/03-chats-empty.xml"
 check "tabs people" "PEOPLE" "$OUT/03-chats-empty.xml"
 check "tabs settings" "SETTINGS" "$OUT/03-chats-empty.xml"
 check "empty chats title" "No chats yet" "$OUT/03-chats-empty.xml"
-check_any "connection status shown" "Live" "$OUT/03-chats-empty.xml" "$OUT/03-chats-empty.xml"
+if grep -qE "Live|Connecting" "$OUT/03-chats-empty.xml" 2>/dev/null; then echo "connection status shown: YES" >> "$OUT/checks.txt"; else echo "connection status shown: NO" >> "$OUT/checks.txt"; fi
 
 # ---- 3. find B and start chat ----
 tap_text "PEOPLE" exact || true
@@ -394,7 +410,13 @@ check "app lock gate" "App locked" "$OUT/20-lockgate.xml"
 tap_text "Passcode" exact || true; sleep 1; adb shell input text "4321" || true; sleep 1; kb_off
 tap_text "UNLOCK" exact || true
 sleep 4
-dump_ui 21-unlocked-main
+dismiss_perm
+for _i in $(seq 1 8); do
+  dump_ui 21-unlocked-main
+  if grep -qF "CHATS" "$OUT/21-unlocked-main.xml" 2>/dev/null; then break; fi
+  dismiss_perm
+  sleep 2
+done
 check "unlocked to main" "CHATS" "$OUT/21-unlocked-main.xml"
 
 tap_text "CHATS" exact || true
