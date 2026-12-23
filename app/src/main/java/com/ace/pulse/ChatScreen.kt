@@ -885,20 +885,25 @@ private fun MenuItem(label: String, onClick: () -> Unit) {
 @Composable
 private fun ForwardDialog(msg: Message?, onDismiss: () -> Unit) {
     if (msg == null) return
+    val picked = remember { mutableStateListOf<String>() }
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = C.Card,
         title = { Text("Forward to", color = C.Text, fontWeight = FontWeight.Bold) },
         text = {
             Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState())) {
+                Text("Pick one or more chats", color = C.Muted, fontSize = 12.sp)
+                Spacer(Modifier.height(4.dp))
                 for (c in Store.chats) {
+                    val sel = c.id in picked
                     Row(
                         Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable {
-                            Store.forward(msg.id, c.id)
-                            onDismiss()
+                            if (sel) picked.remove(c.id) else picked.add(c.id)
                         }.padding(vertical = 8.dp, horizontal = 4.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        Text(if (sel) "☑" else "☐", color = if (sel) C.Emerald else C.Muted, fontSize = 16.sp)
+                        Spacer(Modifier.width(8.dp))
                         if (c.kind == "group") Avatar(c.title(SB.uid), c.iconPath, c.id, 36.dp) else UserAvatar(c.other(SB.uid), c.title(SB.uid), c.id, 36.dp)
                         Spacer(Modifier.width(10.dp))
                         Text(c.title(SB.uid), color = C.Text, fontSize = 14.sp)
@@ -907,7 +912,17 @@ private fun ForwardDialog(msg: Message?, onDismiss: () -> Unit) {
                 if (Store.chats.isEmpty()) Text("No chats to forward to", color = C.Muted, fontSize = 13.sp)
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("CLOSE", color = C.Muted) } }
+        confirmButton = {
+            TextButton(onClick = {
+                if (picked.isNotEmpty()) {
+                    val n = picked.size
+                    for (id in picked.toList()) Store.forward(msg.id, id)
+                    toast(SB.appCtx, "Forwarded to $n " + (if (n == 1) "chat" else "chats"))
+                    onDismiss()
+                }
+            }) { Text("FORWARD", color = C.Emerald, fontWeight = FontWeight.Bold) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("CANCEL", color = C.Muted) } }
     )
 }
 

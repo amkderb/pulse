@@ -413,6 +413,25 @@ check "msg info shows member" "Pulse B" "$OUT/09g2-msg-info.xml"
 if grep -qE "Not delivered yet|Delivered|Seen ·" "$OUT/09g2-msg-info.xml" 2>/dev/null; then echo "msg info status line: YES" >> "$OUT/checks.txt"; else echo "msg info status line: NO" >> "$OUT/checks.txt"; fi
 tap_text "CLOSE" exact || true
 sleep 1
+# ---- 5c2. multi-forward (1.8) ----
+long_press_text "Hey B from Ace" || true
+sleep 2
+tap_text "Forward" exact || true
+sleep 2
+dump_ui 09f-forward-dialog
+check "forward dialog" "Forward to" "$OUT/09f-forward-dialog.xml"
+check "forward pick prompt" "Pick one or more chats" "$OUT/09f-forward-dialog.xml"
+check "forward button" "FORWARD" "$OUT/09f-forward-dialog.xml"
+tap_text "Pulse B" exact || true
+sleep 1
+tap_text "FORWARD" exact || true
+sleep 3
+FW="NO"
+if [ -n "$BChat" ]; then
+  R=$(curl -s "$URL/rest/v1/pulse_messages?chat_id=eq.$BChat&forwarded=eq.true&select=id" -H "apikey: $ANON" -H "Authorization: Bearer $TB")
+  if echo "$R" | grep -q '"id"'; then FW="YES"; fi
+fi
+if [ "$FW" = "YES" ]; then echo "forwarded message reached chat: YES" >> "$OUT/checks.txt"; else echo "forwarded message reached chat: NO" >> "$OUT/checks.txt"; fi
 # ---- 5d. remind me (1.6) ----
 long_press_text "Hey B from Ace" || true
 sleep 2
@@ -586,6 +605,10 @@ tap_text "Pulse B" exact || true
 sleep 1
 tap_text "Message" exact || true
 sleep 1; adb shell input text "broadcastone" || true; sleep 1; kb_off
+tap_text "List name" exact || true
+sleep 1; adb shell input text "Team" || true; sleep 1; kb_off
+tap_text "SAVE LIST" exact || true
+sleep 2
 tap_text "SEND BROADCAST" exact || true
 sleep 4
 BR="NO"
@@ -594,6 +617,15 @@ if [ -n "$BChat" ]; then
   if echo "$R" | grep -qF "broadcastone"; then BR="YES"; fi
 fi
 if [ "$BR" = "YES" ]; then echo "broadcast reached B: YES" >> "$OUT/checks.txt"; else echo "broadcast reached B: NO" >> "$OUT/checks.txt"; fi
+tap_text "📣" exact || true
+sleep 2
+dump_ui 22g2-broadcast-lists
+check "broadcast saved lists header" "SAVED LISTS" "$OUT/22g2-broadcast-lists.xml"
+check "broadcast saved list shown" "Team" "$OUT/22g2-broadcast-lists.xml"
+tap_text "Team" exact || true
+sleep 1
+tap_text "CANCEL" exact || true
+sleep 1
 
 # ---- 8a2. draft shown on home (1.3) ----
 tap_text "Pulse B" exact || true
@@ -657,6 +689,19 @@ if [ -n "$BChat" ]; then
   sleep 1
   tap_text "←" exact || true
   sleep 2
+  # ---- 8c3. global message search (1.8) ----
+  tap_text "🔍" exact || true
+  sleep 2
+  tap_text "Search chats" exact || true
+  sleep 1; adb shell input text "hey%sB" || true; sleep 1; kb_off
+  sleep 4
+  shot 22j-global-search 1
+  dump_ui 22j-global-search
+  check "global search messages section" "MESSAGES · " "$OUT/22j-global-search.xml"
+  check "global search finds message" "Hey B from Ace" "$OUT/22j-global-search.xml"
+  check "global search no chats match" "No chats match" "$OUT/22j-global-search.xml"
+  tap_text "🔍" exact || true
+  sleep 1
 else
   echo "unread divider shown: NO (no chat)" >> "$OUT/checks.txt"
 fi
@@ -670,8 +715,8 @@ check "settings starred row" "STARRED MESSAGES" "$OUT/23-settings-chats.xml"
 check "settings blocked row" "BLOCKED USERS" "$OUT/23-settings-chats.xml"
 check "settings text size row" "Text size" "$OUT/23-settings-chats.xml"
 check "settings text size chips" "LARGE" "$OUT/23-settings-chats.xml"
-check "settings delete account row" "DELETE ACCOUNT" "$OUT/23-settings-chats.xml"
-check "settings reminders row" "REMINDERS & SCHEDULED" "$OUT/23-settings-chats.xml"
+check "settings delete account row" "Delete account removes your profile" "$OUT/23-settings-chats.xml"
+check "settings reminders row" "REMINDERS &amp; SCHEDULED" "$OUT/23-settings-chats.xml"
 tap_text "STARRED MESSAGES" exact || true
 sleep 4
 shot 24-starred 1
@@ -692,7 +737,7 @@ tap_text "REMINDERS & SCHEDULED" exact || true
 sleep 2
 shot 25b-reminders 1
 dump_ui 25b-reminders
-check "reminders screen header" "REMINDERS & SCHEDULED" "$OUT/25b-reminders.xml"
+check "reminders screen header" "REMINDERS &amp; SCHEDULED" "$OUT/25b-reminders.xml"
 check "reminders screen shows message" "Hey B from Ace" "$OUT/25b-reminders.xml"
 check "reminders screen cancel button" "CANCEL" "$OUT/25b-reminders.xml"
 tap_text "CANCEL" exact || true
@@ -704,7 +749,8 @@ sleep 2
 scroll_down; scroll_down; scroll_down; scroll_down; scroll_down; scroll_down; scroll_down; scroll_down; sleep 1
 dump_ui 26-settings-bottom
 check "settings restore backup button" "RESTORE BACKUP" "$OUT/26-settings-bottom.xml"
-check "settings version 1.7" "PULSE v1.7" "$OUT/26-settings-bottom.xml"
+check "settings delete account button" "DELETE ACCOUNT" "$OUT/26-settings-bottom.xml"
+check "settings version 1.8" "PULSE v1.8" "$OUT/26-settings-bottom.xml"
 
 # ---- API: delete account removes the login ----
 UC="pulsedel${RUN}"; PC="pulsepass123"

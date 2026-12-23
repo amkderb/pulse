@@ -19,13 +19,16 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -49,6 +52,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -86,7 +92,7 @@ fun HomeScreen() {
 @Composable
 private fun BottomBar() {
     Row(Modifier.fillMaxWidth().background(C.Card).border(1.dp, C.Border).padding(vertical = 6.dp)) {
-        val tabs = listOf(Triple("CHATS", "💬", 0), Triple("STATUS", "◎", 1), Triple("PEOPLE", "🔍", 2), Triple("SETTINGS", "⚙", 3))
+        val tabs = listOf(Triple("CHATS", "💬", 0), Triple("STATUS", "◎", 1), Triple("PEOPLE", "👥", 2), Triple("SETTINGS", "⚙", 3))
         for ((label, icon, idx) in tabs) {
             val on = Store.tab == idx
             Column(Modifier.weight(1f).clickable { Store.tab = idx }.padding(vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -249,6 +255,19 @@ private fun ChatsTab() {
         val lockedList = Store.chats.filter { !it.archived && it.locked && Store.unlocked[it.id] != true }
         val archivedList = Store.chats.filter { it.archived }
         val q = query.trim().lowercase()
+        var msgResults by remember { mutableStateOf(listOf<Message>()) }
+        LaunchedEffect(q) {
+            if (q.isEmpty()) {
+                msgResults = emptyList()
+                return@LaunchedEffect
+            }
+            delay(350)
+            try {
+                msgResults = withContext(Dispatchers.IO) { SB.searchMessages(q) }
+            } catch (_: Exception) {
+                msgResults = emptyList()
+            }
+        }
         val filtered = active.filter { c ->
             val byFilter = when (chatFilter) {
                 "unread" -> c.unread > 0
@@ -302,6 +321,32 @@ private fun ChatsTab() {
                                 if (q.isNotEmpty()) "No chats match \"$q\"" else if (chatFilter == "unread") "No unread chats" else "No group chats yet",
                                 color = C.Muted
                             )
+                        }
+                    }
+                }
+                if (q.isNotEmpty()) {
+                    item { SectionTitle("MESSAGES · " + msgResults.size) }
+                    if (msgResults.isEmpty()) {
+                        item {
+                            Text("No messages match \"$q\"", color = C.Muted, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp))
+                        }
+                    } else {
+                        items(msgResults, key = { "mr-" + it.id }) { m ->
+                            val mc = Store.chats.firstOrNull { it.id == m.chatId }
+                            Row(Modifier.fillMaxWidth().clickable { Store.openChat(m.chatId) }.padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                if (mc != null) {
+                                    if (mc.kind == "group") Avatar(mc.title(myId), mc.iconPath, mc.id, 36.dp) else UserAvatar(mc.other(myId), mc.title(myId), mc.other(myId)?.id ?: mc.id, 36.dp)
+                                }
+                                Spacer(Modifier.width(10.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(mc?.title(myId) ?: "Chat", color = C.Text, fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(
+                                        (Store.users[m.senderId]?.name() ?: if (m.senderId == SB.uid) "You" else "Message") + ": " + (if (m.deletedForAll) "This message was deleted" else m.body.ifBlank { "[" + m.kind + "]" }),
+                                        color = C.Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Text(timeLabel(m.createdAt), color = C.Dim, fontSize = 11.sp)
+                            }
                         }
                     }
                 }
@@ -383,13 +428,33 @@ fun BroadcastDialog(onDismiss: () -> Unit) {
     val targets = Store.chats.filter { it.kind != "group" && (!it.locked || Store.unlocked[it.id] == true) && it.other(myId) != null }
     val picked = remember { mutableStateListOf<String>() }
     var text by remember { mutableStateOf("") }
+    var listName by remember { mutableStateOf("") }
+    val lists = Store.broadcastLists
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = C.Card,
         title = { Text("NEW BROADCAST", color = C.Gold, fontWeight = FontWeight.Bold, fontSize = 16.sp) },
         text = {
-            Column {
+            Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
                 Text("Pick who gets it. Each person gets a private DM.", color = C.Muted, fontSize = 12.sp)
+                if (lists.isNotEmpty()) {
+                    Spacer(Modifier.height(6.dp))
+                    Text("SAVED LISTS", color = C.Gold, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                    for (l in lists) {
+                        Row(
+                            Modifier.fillMaxWidth().clickable {
+                                picked.clear()
+                                picked.addAll(l.ids.filter { id -> targets.any { it.id == id } })
+                            }.padding(vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("📋", fontSize = 13.sp)
+                            Spacer(Modifier.width(6.dp))
+                            Text(l.name, color = C.Mint, fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                            Text("USE", color = C.Emerald, fontWeight = FontWeight.Bold, fontSize = 10.sp)
+                        }
+                    }
+                }
                 Spacer(Modifier.height(6.dp))
                 if (targets.isEmpty()) Text("No DM chats yet", color = C.Muted, fontSize = 13.sp)
                 for (c in targets) {
@@ -402,6 +467,21 @@ fun BroadcastDialog(onDismiss: () -> Unit) {
                 }
                 Spacer(Modifier.height(6.dp))
                 PField(text, { text = it }, "Message", Modifier.fillMaxWidth())
+                Spacer(Modifier.height(6.dp))
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    PField(listName, { listName = it }, "List name", Modifier.weight(1f))
+                    Spacer(Modifier.width(6.dp))
+                    TextButton(onClick = {
+                        val n = listName.trim()
+                        if (n.isEmpty() || picked.isEmpty()) {
+                            toast(SB.appCtx, "Pick chats and name the list")
+                        } else {
+                            Store.saveBroadcastList(n, picked.toList())
+                            listName = ""
+                            toast(SB.appCtx, "List saved")
+                        }
+                    }) { Text("SAVE LIST", color = C.Gold, fontWeight = FontWeight.Bold, fontSize = 12.sp) }
+                }
             }
         },
         confirmButton = {

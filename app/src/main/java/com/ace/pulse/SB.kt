@@ -363,6 +363,14 @@ object SB {
         }
     }
 
+    fun searchMessages(q: String): List<Message> {
+        val enc = java.net.URLEncoder.encode(q, "UTF-8").replace("+", "%20")
+        val arr = ja(call("GET", "/rest/v1/pulse_messages?select=*,pulse_message_reactions(*)&deleted_for_all=eq.false&body=ilike.*$enc*&order=created_at.desc&limit=40"))
+        val out = mutableListOf<Message>()
+        for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { out.add(parseMessage(it)) }
+        return out
+    }
+
     fun loadMessages(chatId: String): List<Message> {
         val arr = ja(call("GET", "/rest/v1/pulse_messages?chat_id=eq.$chatId&order=created_at.asc&limit=150&select=*,pulse_message_reactions(*)"))
         val starArr = ja(call("GET", "/rest/v1/pulse_message_stars?user_id=eq.$uid&select=message_id"))

@@ -37,6 +37,8 @@ data class ScheduledMsg(val id: String, val chatId: String, val body: String, va
 
 data class MsgReminder(val id: String, val chatId: String, val chatTitle: String, val text: String, val at: Long)
 
+data class BroadcastList(val name: String, val ids: List<String>)
+
 object Store {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val main = Handler(Looper.getMainLooper())
@@ -55,6 +57,7 @@ object Store {
     val drafts = mutableStateMapOf<String, String>()
     val scheduled = mutableStateListOf<ScheduledMsg>()
     val reminders = mutableStateListOf<MsgReminder>()
+    val broadcastLists = mutableStateListOf<BroadcastList>()
     var openUnread by mutableStateOf(0)
     var textSize by mutableStateOf("default")
     val msgFontSize: TextUnit get() = when (textSize) { "small" -> 13.sp; "large" -> 18.sp; else -> 15.sp }
@@ -89,6 +92,7 @@ object Store {
         textSize = prefs.getString("text_size", "default") ?: "default"
         loadScheduled()
         loadReminders()
+        loadBroadcastLists()
         if (started) return
         started = true
         realtime.start()
@@ -155,6 +159,7 @@ object Store {
         manualUnread.clear()
         unlocked.clear()
         scheduled.clear()
+        broadcastLists.clear()
         openUnread = 0
         openChatId = null
         me = null
@@ -640,6 +645,46 @@ object Store {
             }
         }
         persistReminders()
+    }
+
+    private fun loadBroadcastLists() {
+        try {
+            val arr = ja(prefs.getString("broadcast_lists", "[]"))
+            val list = ArrayList<BroadcastList>()
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val name = o.s("name")
+                val idArr = o.optJSONArray("ids") ?: JSONArray()
+                val ids = ArrayList<String>()
+                for (j in 0 until idArr.length()) {
+                    val id = idArr.optString(j, "")
+                    if (id.isNotBlank()) ids.add(id)
+                }
+                if (name.isNotBlank() && ids.isNotEmpty()) list.add(BroadcastList(name, ids))
+            }
+            broadcastLists.clear()
+            broadcastLists.addAll(list)
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun persistBroadcastLists() {
+        try {
+            val arr = JSONArray()
+            for (l in broadcastLists) {
+                val ids = JSONArray()
+                l.ids.forEach { ids.put(it) }
+                arr.put(obj("name" to l.name, "ids" to ids))
+            }
+            prefs.edit().putString("broadcast_lists", arr.toString()).apply()
+        } catch (_: Exception) {
+        }
+    }
+
+    fun saveBroadcastList(name: String, ids: List<String>) {
+        broadcastLists.removeAll { it.name.equals(name, true) }
+        broadcastLists.add(BroadcastList(name, ids))
+        persistBroadcastLists()
     }
 
     fun restoreBackup(jsonText: String, onDone: (Int, Int, String?) -> Unit) {
