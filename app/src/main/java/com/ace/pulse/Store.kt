@@ -568,7 +568,7 @@ object Store {
         persistScheduled()
     }
 
-    fun setTextSize(v: String) {
+    fun chooseTextSize(v: String) {
         textSize = v
         prefs.edit().putString("text_size", v).apply()
     }

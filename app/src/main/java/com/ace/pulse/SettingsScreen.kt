@@ -161,7 +161,7 @@ fun SettingsScreen() {
             Spacer(Modifier.height(12.dp))
             Text("Text size", color = C.Text, fontWeight = FontWeight.Bold, fontSize = 13.sp)
             Spacer(Modifier.height(6.dp))
-            ChoiceChips(listOf("small" to "SMALL", "default" to "DEFAULT", "large" to "LARGE"), Store.textSize) { v -> Store.setTextSize(v) }
+            ChoiceChips(listOf("small" to "SMALL", "default" to "DEFAULT", "large" to "LARGE"), Store.textSize) { v -> Store.chooseTextSize(v) }
         }
         SectionTitle("DANGER ZONE")
         CardBox {
